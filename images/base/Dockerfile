@@ -935,6 +935,7 @@ RUN test "${HOME}" = /root \
     PATH="/home/user/.local/bin:/home/user/go/bin:/home/user/.npm-global/bin:${PATH}" \
     PLAYWRIGHT_BROWSERS_PATH=/home/user/.cache/ms-playwright \
     bash --login -c 'test "${HOME}" = /home/user \
+      && cd "${HOME}" \
       && [[ "${PATH}" == *"/home/user/.local/bin"* ]] \
       && [[ "${PATH}" == *"/home/user/go/bin"* ]] \
       && [[ "${PATH}" == *"/home/user/.npm-global/bin"* ]] \
