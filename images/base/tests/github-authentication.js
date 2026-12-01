@@ -10,8 +10,7 @@ const {
   wrapAuthenticationProvider,
 } = require(
   process.env.CLOR_GITHUB_PROVIDER_PATH ??
-    "/usr/local/lib/code-server/4.129.0/lib/vscode/extensions/" +
-      "github-authentication/clor-github-provider.js",
+    "../vscode/github-authentication/clor-github-provider.js",
 );
 
 class EventEmitter {
@@ -253,7 +252,7 @@ async function testClorStubAndNoPersistence() {
   fs.writeFileSync(clorLog, "");
 
   const savedPath = process.env.PATH;
-  const testBin = process.env.CLOR_TEST_BIN ?? "/usr/local/lib/clor/tests/bin";
+  const testBin = process.env.CLOR_TEST_BIN ?? path.join(__dirname, "bin");
   process.env.PATH = `${testBin}:${savedPath}`;
   process.env.GITHUB_AUTH_PROVIDER_TEST_CLOR_LOG = clorLog;
   process.env.GITHUB_AUTH_PROVIDER_TEST_RESPONSE = response(token, expiry);
