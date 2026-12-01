@@ -14,7 +14,7 @@ WORKDIR /home/user
 # directory, so it applies no matter where under the user's home the managed
 # bootstrap checks out the space's repositories.
 # Version source: https://www.python.org/api/v2/downloads/release/?is_published=true
-ARG PYTHON_VERSION="3.14.6"
+ARG PYTHON_VERSION="3.15.2"
 ENV UV_PYTHON_INSTALL_DIR="/home/user/.local/uv/python"
 RUN uv python install "${PYTHON_VERSION}" \
   && uv python pin --global "${PYTHON_VERSION}" \
