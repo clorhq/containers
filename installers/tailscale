@@ -8,11 +8,11 @@ VERSION="$1"
 case "$(dpkg --print-architecture)" in
     amd64)
         ARCH="amd64"
-        SHA256="36ddd9b51be57ffc2990cf76323cfa13643bfbb1b8a969f6183fa164741cdef5"
+        SHA256="e56693ff74a64f2591b7e819c280635a100aae1ddfb0ef058fcd052b7cd8d16c"
         ;;
     arm64)
         ARCH="arm64"
-        SHA256="a0fa1b154af8c61f862a2259f559f7396d96c0225f4a863eae2333e1546bbe25"
+        SHA256="d6bed2720310b328b861f943d7b4016c5358a9bad60575eb51e8143b79068484"
         ;;
     *)
         echo "unsupported architecture: $(dpkg --print-architecture)" >&2
