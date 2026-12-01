@@ -18,7 +18,8 @@ RUN apt-get update && apt-get install --yes \
   && rm --recursive --force /var/lib/apt/lists/*
 
 # Install ruby-install, then compile the pinned Ruby into /usr/local.
-ARG RUBY_INSTALL_VERSION="0.9.3"
+# Version source: https://api.github.com/repos/postmodern/ruby-install/releases/latest
+ARG RUBY_INSTALL_VERSION="0.10.2"
 RUN curl --fail --silent --show-error --location \
     "https://github.com/postmodern/ruby-install/releases/download/v${RUBY_INSTALL_VERSION}/ruby-install-${RUBY_INSTALL_VERSION}.tar.gz" \
     --output /tmp/ruby-install.tar.gz \
@@ -27,7 +28,7 @@ RUN curl --fail --silent --show-error --location \
   && rm --recursive --force /tmp/ruby-install.tar.gz "/tmp/ruby-install-${RUBY_INSTALL_VERSION}"
 
 # Version source: https://www.ruby-lang.org/en/downloads/releases/
-ARG RUBY_VERSION="4.0.6"
+ARG RUBY_VERSION="4.0.10"
 RUN ruby-install --no-install-deps --cleanup --system ruby "${RUBY_VERSION}"
 
 USER user

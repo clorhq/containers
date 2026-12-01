@@ -7,13 +7,14 @@ USER root
 # Zig compiler, downloaded from a community mirror and verified against the
 # official minisign signature hosted on ziglang.org.
 # Version source: https://ziglang.org/download/index.json (latest tagged entry)
-ARG ZIG_VERSION="0.16.0"
+ARG ZIG_VERSION="0.17.1"
 RUN --mount=type=bind,source=installers,target=/installers,readonly \
   --mount=type=cache,target=/downloads,sharing=locked \
   /installers/zig "${ZIG_VERSION}"
 
 # ZLS, the Zig language server.
-ARG ZLS_VERSION="0.16.0"
+# Version source: https://github.com/zigtools/zls/releases/latest
+ARG ZLS_VERSION="0.17.0"
 RUN --mount=type=bind,source=installers,target=/installers,readonly \
   --mount=type=cache,target=/downloads,sharing=locked \
   /installers/zls "${ZLS_VERSION}"

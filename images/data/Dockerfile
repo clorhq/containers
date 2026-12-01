@@ -9,17 +9,28 @@ ENV PLAYWRIGHT_BROWSERS_PATH="/home/user/.cache/ms-playwright"
 ENV CLOR_DATA_VENV="/home/user/.local/share/clor/data-venv"
 WORKDIR /home/user
 
-ARG PYTHON_VERSION="3.14.6"
-ARG JUPYTERLAB_VERSION="4.6.2"
-ARG MARIMO_VERSION="0.23.15"
-ARG HARLEQUIN_VERSION="2.5.2"
-ARG HARLEQUIN_POSTGRES_VERSION="1.3.1"
-ARG HARLEQUIN_MYSQL_VERSION="1.3.0"
-ARG PANDAS_VERSION="2.3.3"
-ARG POLARS_VERSION="1.44.2"
-ARG PYARROW_VERSION="25.0.0"
-ARG DUCKDB_VERSION="1.5.5"
-ARG IPYKERNEL_VERSION="7.3.0"
+# Version source: https://www.python.org/api/v2/downloads/release/?is_published=true
+ARG PYTHON_VERSION="3.15.2"
+# Version source: https://pypi.org/pypi/jupyterlab/json
+ARG JUPYTERLAB_VERSION="4.6.6"
+# Version source: https://pypi.org/pypi/marimo/json
+ARG MARIMO_VERSION="0.26.0"
+# Version source: https://pypi.org/pypi/harlequin/json
+ARG HARLEQUIN_VERSION="2.18.0"
+# Version source: https://pypi.org/pypi/harlequin-postgres/json
+ARG HARLEQUIN_POSTGRES_VERSION="1.6.0"
+# Version source: https://pypi.org/pypi/harlequin-mysql/json
+ARG HARLEQUIN_MYSQL_VERSION="1.5.0"
+# Version source: https://pypi.org/pypi/pandas/json
+ARG PANDAS_VERSION="3.1.2"
+# Version source: https://pypi.org/pypi/polars/json
+ARG POLARS_VERSION="2.2.0"
+# Version source: https://pypi.org/pypi/pyarrow/json
+ARG PYARROW_VERSION="26.0.1"
+# Version source: https://pypi.org/pypi/duckdb/json
+ARG DUCKDB_VERSION="2.0.1"
+# Version source: https://pypi.org/pypi/ipykernel/json
+ARG IPYKERNEL_VERSION="7.4.0"
 RUN uv python install "${PYTHON_VERSION}" \
   && uv python pin --global "${PYTHON_VERSION}" \
   && ln --symbolic --force \

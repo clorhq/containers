@@ -8,7 +8,8 @@ ENV PATH="/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin"
 
 # Official Azure CLI packages are signed and published for both Debian
 # architectures. Pin the exact Bookworm package rather than following latest.
-ARG AZURE_CLI_VERSION="2.88.0"
+# Version source: https://packages.microsoft.com/repos/azure-cli/dists/bookworm/main/
+ARG AZURE_CLI_VERSION="2.94.0"
 RUN install --directory --mode=0755 /etc/apt/keyrings \
   && curl --fail --silent --show-error --location \
     https://packages.microsoft.com/keys/microsoft.asc \
@@ -30,11 +31,16 @@ RUN install --directory --mode=0755 /etc/apt/keyrings \
 
 # Provider-owned Node CLIs live in an isolated prefix. The PATH-facing
 # wrappers prefer node_modules/.bin from the repository and fall back here.
-ARG VERCEL_VERSION="57.0.0"
-ARG WRANGLER_VERSION="4.114.0"
-ARG NETLIFY_VERSION="27.0.0"
-ARG HEROKU_VERSION="11.8.1"
-ARG FIREBASE_VERSION="15.24.0"
+# Version source: https://registry.npmjs.org/vercel/latest
+ARG VERCEL_VERSION="68.1.0"
+# Version source: https://registry.npmjs.org/wrangler/latest
+ARG WRANGLER_VERSION="4.170.0"
+# Version source: https://registry.npmjs.org/netlify-cli/latest
+ARG NETLIFY_VERSION="27.22.0"
+# Version source: https://registry.npmjs.org/heroku/latest
+ARG HEROKU_VERSION="11.14.0"
+# Version source: https://registry.npmjs.org/firebase-tools/latest
+ARG FIREBASE_VERSION="15.37.0"
 RUN npm install --global --prefix /opt/clor/deploy-node \
     "vercel@${VERCEL_VERSION}" \
     "wrangler@${WRANGLER_VERSION}" \
@@ -48,11 +54,13 @@ RUN for tool in vercel wrangler netlify heroku firebase; do \
   done
 
 # Official architecture-specific AWS and Google Cloud distributions.
-ARG AWS_CLI_VERSION="2.36.8"
-ARG GCLOUD_VERSION="577.0.0"
+# Version source: https://github.com/aws/aws-cli/blob/v2/CHANGELOG.rst
+ARG AWS_CLI_VERSION="2.43.1"
+# Version source: https://dl.google.com/dl/cloudsdk/channels/rapid/components-2.json
+ARG GCLOUD_VERSION="594.0.1"
 RUN case "$(dpkg --print-architecture)" in \
-    amd64) AWS_ARCH=x86_64; AWS_SHA256=829a2bbad5b4821a8d006a133c34fa5ce2f362ae003ac39aa0865a6d1e1711f2; GCLOUD_ARCH=x86_64; GCLOUD_SHA256=0b32d330446ce7b0f57f253e7efab4636c18fb1f87a3ac31c6c3f2a2a697525e ;; \
-    arm64) AWS_ARCH=aarch64; AWS_SHA256=fedb42aaa0f4e9623c626008139a0e4741cfa3f7ea3067c5a479390126e09f58; GCLOUD_ARCH=arm; GCLOUD_SHA256=dbac26bdf80d72b5d13538e3a215dcbfe2781edfd2d69723effbeef3839cffb8 ;; \
+    amd64) AWS_ARCH=x86_64; AWS_SHA256=7ba41eb459de9fcb6a631e4b3174d343f36db868e83932b1e14f1df87d9e34d7; GCLOUD_ARCH=x86_64; GCLOUD_SHA256=8fc798fd0638428551f80277a568112d08afcf9cafd967d1cf39ae0918df2a1d ;; \
+    arm64) AWS_ARCH=aarch64; AWS_SHA256=a21acda296ff391795c2cd70f500fbf1668d0ba9893f52f5b5ffac33eff4fa9a; GCLOUD_ARCH=arm; GCLOUD_SHA256=ab9d36381e5e1de6efb4969ffa71d5c9b4765b7d4a534542dcb0360c062fbbe6 ;; \
     *) exit 1 ;; \
     esac \
   && curl --fail --silent --show-error --location \
@@ -74,10 +82,14 @@ RUN case "$(dpkg --print-architecture)" in \
 # Provider-owned release artifacts for web-platform CLIs. These avoid source
 # builds that can reinterpret the providers' module-level replace directives,
 # and GitHub's published digest is verified for every selected asset.
-ARG FLY_VERSION="0.4.74"
-ARG RAILWAY_VERSION="5.28.1"
-ARG RENDER_VERSION="2.22.0"
-ARG DOCTL_VERSION="1.164.0"
+# Version source: https://api.github.com/repos/superfly/flyctl/releases/latest
+ARG FLY_VERSION="0.5.22"
+# Version source: https://crates.io/api/v1/crates/railwayapp
+ARG RAILWAY_VERSION="5.77.1"
+# Version source: https://api.github.com/repos/render-oss/cli/releases/latest
+ARG RENDER_VERSION="2.40.0"
+# Version source: https://api.github.com/repos/digitalocean/doctl/releases/latest
+ARG DOCTL_VERSION="2.12.2"
 RUN --mount=type=bind,source=installers,target=/installers,readonly \
   --mount=type=secret,id=github_token,required=false \
   --mount=type=cache,target=/downloads,sharing=locked \
@@ -102,7 +114,8 @@ RUN --mount=type=bind,source=installers,target=/installers,readonly \
   && rm --recursive --force /tmp/doctl /tmp/flyctl /tmp/render
 
 # Kubernetes, infrastructure, secret, signing, and registry tooling.
-ARG KUBECTL_VERSION="1.36.3"
+# Version source: https://dl.k8s.io/release/stable.txt
+ARG KUBECTL_VERSION="1.37.3"
 RUN case "$(dpkg --print-architecture)" in \
     amd64) ARCH=amd64 ;; arm64) ARCH=arm64 ;; *) exit 1 ;; esac \
   && curl --fail --silent --show-error --location \
@@ -113,16 +126,26 @@ RUN case "$(dpkg --print-architecture)" in \
   && install --mode=0755 /tmp/kubectl /usr/local/bin/kubectl \
   && rm /tmp/kubectl /tmp/kubectl.sha256
 
-ARG HELM_VERSION="4.2.3"
-ARG KUSTOMIZE_VERSION="5.8.1"
+# Version source: https://api.github.com/repos/helm/helm/releases/latest
+ARG HELM_VERSION="4.3.2"
+# Version source: https://proxy.golang.org/sigs.k8s.io/kustomize/kustomize/v5/@latest
+ARG KUSTOMIZE_VERSION="5.8.3"
+# Version source: https://api.github.com/repos/derailed/k9s/releases/latest
 ARG K9S_VERSION="0.51.0"
-ARG STERN_VERSION="1.34.0"
-ARG OPENTOFU_VERSION="1.12.5"
+# Version source: https://api.github.com/repos/stern/stern/releases/latest
+ARG STERN_VERSION="1.35.0"
+# Version source: https://api.github.com/repos/opentofu/opentofu/releases/latest
+ARG OPENTOFU_VERSION="1.13.11"
+# Version source: https://api.github.com/repos/getsops/sops/releases/latest
 ARG SOPS_VERSION="3.13.3"
-ARG AGE_VERSION="1.3.1"
-ARG COSIGN_VERSION="3.1.2"
-ARG CRANE_VERSION="0.21.7"
-ARG ORAS_VERSION="1.3.3"
+# Version source: https://api.github.com/repos/FiloSottile/age/releases/latest
+ARG AGE_VERSION="1.4.0"
+# Version source: https://api.github.com/repos/sigstore/cosign/releases/latest
+ARG COSIGN_VERSION="3.1.6"
+# Version source: https://api.github.com/repos/google/go-containerregistry/releases/latest
+ARG CRANE_VERSION="0.22.1"
+# Version source: https://api.github.com/repos/oras-project/oras/releases/latest
+ARG ORAS_VERSION="1.4.0"
 # The module and build caches are BuildKit cache mounts, not image content:
 # these ten builds write about three gigabytes into them for roughly a hundred
 # megabytes of binaries, and none of it is needed to run them.
@@ -154,7 +177,8 @@ RUN --mount=type=bind,source=installers,target=/installers,readonly \
   && install --mode=0755 /tmp/tofu/tofu /usr/local/bin/tofu \
   && rm --recursive --force /tmp/tofu
 
-ARG PULUMI_VERSION="3.254.0"
+# Version source: https://api.github.com/repos/pulumi/pulumi/releases/latest
+ARG PULUMI_VERSION="3.278.0"
 RUN --mount=type=bind,source=installers,target=/installers,readonly \
   --mount=type=secret,id=github_token,required=false \
   --mount=type=cache,target=/downloads,sharing=locked \
@@ -166,7 +190,8 @@ RUN --mount=type=bind,source=installers,target=/installers,readonly \
   && install --mode=0755 /tmp/pulumi/pulumi-language-* /usr/local/bin/ \
   && rm --recursive --force /tmp/pulumi
 
-ARG ANSIBLE_CORE_VERSION="2.21.2"
+# Version source: https://pypi.org/pypi/ansible-core/json
+ARG ANSIBLE_CORE_VERSION="2.22.1"
 RUN uv tool install "ansible-core==${ANSIBLE_CORE_VERSION}" \
   && for tool in /root/.local/bin/ansible*; do \
     ln --symbolic "${tool}" "/usr/local/bin/$(basename "${tool}")"; \
