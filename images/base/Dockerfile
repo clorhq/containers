@@ -1099,7 +1099,8 @@ RUN test "${HOME}" = /root \
     /home/user/.config/runit/services/redis/run \
     /home/user/.config/runit/services/redis/log/run \
     /etc/profile.d/clor-space-tools.sh \
-  && node /usr/local/lib/clor/tests/github-authentication.js \
+  && CLOR_GITHUB_PROVIDER_PATH="/usr/local/lib/code-server/${VSCODE_VERSION}/lib/vscode/extensions/github-authentication/clor-github-provider.js" \
+    node /usr/local/lib/clor/tests/github-authentication.js \
   && /usr/local/lib/clor/tests/claude-plugins \
   && /usr/local/lib/clor/tests/clor-node-app \
   && /usr/local/lib/clor/tests/clor-api-workbench \
