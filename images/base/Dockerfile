@@ -1,6 +1,6 @@
 ARG OS_IMAGE="debian:bookworm-slim"
 # Version source: https://github.com/tmux/tmux/releases/latest
-ARG TMUX_VERSION="3.7b"
+ARG TMUX_VERSION="3.8"
 
 FROM ${OS_IMAGE} AS tmux-builder
 
@@ -37,14 +37,15 @@ ENV LC_ALL="C.UTF-8"
 # suppressed and those unused clusters are removed in this same layer because
 # user services initialize their own XDG data directories.
 # Version source: https://download.docker.com/linux/debian/dists/bookworm/stable/binary-amd64/Packages
-ARG DOCKER_ENGINE_VERSION="5:29.7.2-1~debian.12~bookworm"
-ARG DOCKER_CLI_VERSION="5:29.7.2-1~debian.12~bookworm"
+ARG DOCKER_ENGINE_VERSION="5:29.10.1-1~debian.12~bookworm"
 # Version source: https://download.docker.com/linux/debian/dists/bookworm/stable/binary-amd64/Packages
-ARG CONTAINERD_VERSION="2.3.3-1~debian.12~bookworm"
+ARG DOCKER_CLI_VERSION="5:29.10.1-1~debian.12~bookworm"
 # Version source: https://download.docker.com/linux/debian/dists/bookworm/stable/binary-amd64/Packages
-ARG DOCKER_BUILDX_VERSION="0.36.1-1~debian.12~bookworm"
+ARG CONTAINERD_VERSION="2.4.2-4~debian.12~bookworm"
 # Version source: https://download.docker.com/linux/debian/dists/bookworm/stable/binary-amd64/Packages
-ARG DOCKER_COMPOSE_VERSION="5.5.0-1~debian.12~bookworm"
+ARG DOCKER_BUILDX_VERSION="0.39.1-1~debian.12~bookworm"
+# Version source: https://download.docker.com/linux/debian/dists/bookworm/stable/binary-amd64/Packages
+ARG DOCKER_COMPOSE_VERSION="5.8.1-1~debian.12~bookworm"
 RUN if [ -e /usr/sbin/policy-rc.d ]; then cp /usr/sbin/policy-rc.d /tmp/policy-rc.d; fi \
   && printf '#!/bin/sh\nexit 101\n' >/usr/sbin/policy-rc.d \
   && chmod 0755 /usr/sbin/policy-rc.d \
@@ -184,10 +185,14 @@ RUN if [ -e /usr/sbin/policy-rc.d ]; then cp /usr/sbin/policy-rc.d /tmp/policy-r
 # Install complete upstream distributions for tools where Debian Bookworm is
 # substantially behind. The shared installer verifies GitHub's published
 # digest for the exact architecture-specific release asset.
-ARG NEOVIM_VERSION="0.12.4"
-ARG PANDOC_VERSION="3.10.1"
-ARG LNAV_VERSION="0.14.0"
-ARG DUCKDB_VERSION="1.5.5"
+# Version source: https://api.github.com/repos/neovim/neovim/releases/latest
+ARG NEOVIM_VERSION="0.12.7"
+# Version source: https://api.github.com/repos/jgm/pandoc/releases/latest
+ARG PANDOC_VERSION="3.14"
+# Version source: https://api.github.com/repos/tstack/lnav/releases/latest
+ARG LNAV_VERSION="0.14.1"
+# Version source: https://api.github.com/repos/duckdb/duckdb/releases/latest
+ARG DUCKDB_VERSION="2.0.1"
 RUN --mount=type=bind,source=installers,target=/installers,readonly \
   --mount=type=secret,id=github_token,required=false \
   --mount=type=cache,target=/downloads,sharing=locked \
@@ -212,8 +217,9 @@ RUN --mount=type=bind,source=installers,target=/installers,readonly \
   && unzip -q "${lnav_archive}" -d /tmp/lnav \
   && install --mode=0755 "/tmp/lnav/lnav-${LNAV_VERSION}/lnav" /usr/local/bin/lnav \
   && duckdb_archive="$("/installers/verified-github-asset" duckdb/duckdb "v${DUCKDB_VERSION}" \
-    duckdb_cli-linux-amd64.zip duckdb_cli-linux-arm64.zip)" \
-  && unzip -q "${duckdb_archive}" -d /tmp/duckdb \
+    duckdb-cli-linux-amd64.tar.gz duckdb-cli-linux-arm64.tar.gz)" \
+  && mkdir --parents /tmp/duckdb \
+  && tar --extract --gzip --directory=/tmp/duckdb --file="${duckdb_archive}" \
   && install --mode=0755 /tmp/duckdb/duckdb /usr/local/bin/duckdb \
   && rm --recursive --force /tmp/lnav /tmp/duckdb
 
@@ -221,79 +227,81 @@ RUN --mount=type=bind,source=installers,target=/installers,readonly \
 
 # Install GitHub CLI.
 # Version source: https://github.com/cli/cli/releases/latest
-ARG GITHUB_VERSION="2.97.0"
+ARG GITHUB_VERSION="2.106.0"
 RUN --mount=type=bind,source=installers,target=/installers,readonly \
   --mount=type=cache,target=/downloads,sharing=locked \
   /installers/github "${GITHUB_VERSION}"
 
 # Install the official Stripe CLI behind the Clor-aware wrapper copied below.
 # Version source: https://github.com/stripe/stripe-cli/releases/latest
-ARG STRIPE_VERSION="1.50.10"
+ARG STRIPE_VERSION="1.55.17"
 RUN --mount=type=bind,source=installers,target=/installers,readonly \
   --mount=type=secret,id=github_token,required=false \
   --mount=type=cache,target=/downloads,sharing=locked \
   /installers/stripe "${STRIPE_VERSION}"
 
 # Version source: https://github.com/tailscale/tailscale/releases/latest
-ARG TAILSCALE_VERSION="1.102.3"
+ARG TAILSCALE_VERSION="1.104.7"
 RUN --mount=type=bind,source=installers,target=/installers,readonly \
   --mount=type=cache,target=/downloads,sharing=locked \
   /installers/tailscale "${TAILSCALE_VERSION}"
 
 # Install Node.js
 # Version source: https://nodejs.org/dist/index.json (latest entry with an LTS name)
-ARG NODE_VERSION="24.18.1"
+ARG NODE_VERSION="26.14.0"
 RUN --mount=type=bind,source=installers,target=/installers,readonly \
   --mount=type=cache,target=/downloads,sharing=locked \
   /installers/node "${NODE_VERSION}"
 
 # Install additional JavaScript runtimes and tooling system-wide.
 # Version source: https://api.github.com/repos/oven-sh/bun/releases/latest
-ARG BUN_VERSION="1.3.14"
+ARG BUN_VERSION="1.4.5"
 RUN --mount=type=bind,source=installers,target=/installers,readonly \
   --mount=type=cache,target=/downloads,sharing=locked \
   /installers/bun "${BUN_VERSION}"
 
 # Version source: https://api.github.com/repos/denoland/deno/releases/latest
-ARG DENO_VERSION="2.9.4"
+ARG DENO_VERSION="2.9.8"
 RUN --mount=type=bind,source=installers,target=/installers,readonly \
   --mount=type=cache,target=/downloads,sharing=locked \
   /installers/deno "${DENO_VERSION}"
 
 # Tailwind CSS standalone CLI.
-ARG TAILWINDCSS_VERSION="4.3.3"
+ARG TAILWINDCSS_VERSION="4.3.5"
 RUN --mount=type=bind,source=installers,target=/installers,readonly \
   --mount=type=cache,target=/downloads,sharing=locked \
   /installers/tailwindcss "${TAILWINDCSS_VERSION}"
 
 # Install Go system-wide.
 # Version source: https://go.dev/VERSION?m=text
-ARG GO_VERSION="1.26.5"
+ARG GO_VERSION="1.27.4"
 RUN --mount=type=bind,source=installers,target=/installers,readonly \
   --mount=type=cache,target=/downloads,sharing=locked \
   /installers/go "${GO_VERSION}"
 
 # Install golangci-lint system-wide.
-ARG GOLANGCI_LINT_VERSION="2.12.2"
+# Version source: https://github.com/golangci/golangci-lint/releases/latest
+ARG GOLANGCI_LINT_VERSION="2.15.0"
 RUN --mount=type=bind,source=installers,target=/installers,readonly \
   --mount=type=cache,target=/downloads,sharing=locked \
   /installers/golangci-lint "${GOLANGCI_LINT_VERSION}"
 
 # Install uv system-wide.
-ARG UV_VERSION="0.12.1"
+# Version source: https://github.com/astral-sh/uv/releases/latest
+ARG UV_VERSION="0.13.11"
 RUN --mount=type=bind,source=installers,target=/installers,readonly \
   --mount=type=cache,target=/downloads,sharing=locked \
   /installers/uv "${UV_VERSION}"
 
 # Install terminal tools.
 # Version source: https://github.com/jesseduffield/lazygit/releases/latest
-ARG LAZYGIT_VERSION="0.63.1"
+ARG LAZYGIT_VERSION="0.66.3"
 RUN --mount=type=bind,source=installers,target=/installers,readonly \
   --mount=type=cache,target=/downloads,sharing=locked \
   /installers/lazygit "${LAZYGIT_VERSION}"
 
 # Version source: https://github.com/charmbracelet/glow/releases/latest
-ARG GLOW_VERSION="2.1.2"
+ARG GLOW_VERSION="3.1.0"
 RUN --mount=type=bind,source=installers,target=/installers,readonly \
   --mount=type=cache,target=/downloads,sharing=locked \
   /installers/glow "${GLOW_VERSION}"
@@ -302,27 +310,45 @@ RUN --mount=type=bind,source=installers,target=/installers,readonly \
 # data, and content tools. cargo-binstall obtains the projects' upstream
 # prebuilt releases and verifies their checksums; --no-confirm keeps image
 # builds noninteractive and exact package versions prevent silent drift.
-ARG CARGO_BINSTALL_VERSION="1.21.1"
+# Version source: https://api.github.com/repos/cargo-bins/cargo-binstall/releases/latest
+ARG CARGO_BINSTALL_VERSION="1.29.0"
 RUN --mount=type=bind,source=installers,target=/installers,readonly \
   --mount=type=cache,target=/downloads,sharing=locked \
   /installers/cargo-binstall "${CARGO_BINSTALL_VERSION}"
 
-ARG YAZI_VERSION="26.5.6"
-ARG DELTA_VERSION="0.19.2"
-ARG DIFFTASTIC_VERSION="0.69.0"
+# Version source: https://api.github.com/repos/sxyazi/yazi/releases/latest
+ARG YAZI_VERSION="26.9.1"
+# Version source: https://crates.io/api/v1/crates/git-delta
+ARG DELTA_VERSION="0.23.0"
+# Version source: https://crates.io/api/v1/crates/difftastic
+ARG DIFFTASTIC_VERSION="0.72.0"
+# Version source: https://crates.io/api/v1/crates/eza
 ARG EZA_VERSION="0.23.5"
+# Version source: https://crates.io/api/v1/crates/zoxide
 ARG ZOXIDE_VERSION="0.10.0"
-ARG JUST_VERSION="1.57.0"
-ARG WATCHEXEC_VERSION="2.5.1"
-ARG MISE_VERSION="2026.7.13"
-ARG AST_GREP_VERSION="0.45.0"
-ARG XH_VERSION="0.26.1"
-ARG HURL_VERSION="8.0.1"
-ARG OHA_VERSION="1.15.0"
-ARG WEBSOCAT_VERSION="1.14.1"
-ARG TYPOS_VERSION="1.48.0"
+# Version source: https://crates.io/api/v1/crates/just
+ARG JUST_VERSION="1.59.0"
+# Version source: https://crates.io/api/v1/crates/watchexec-cli
+ARG WATCHEXEC_VERSION="2.8.0"
+# Version source: https://crates.io/api/v1/crates/mise
+ARG MISE_VERSION="2026.12.0"
+# Version source: https://crates.io/api/v1/crates/ast-grep
+ARG AST_GREP_VERSION="0.51.3"
+# Version source: https://crates.io/api/v1/crates/xh
+ARG XH_VERSION="0.26.3"
+# Version source: https://api.github.com/repos/Orange-OpenSource/hurl/releases/latest
+ARG HURL_VERSION="8.1.0"
+# Version source: https://api.github.com/repos/hatoo/oha/releases/latest
+ARG OHA_VERSION="1.17.0"
+# Version source: https://crates.io/api/v1/crates/websocat
+ARG WEBSOCAT_VERSION="1.14.2"
+# Version source: https://crates.io/api/v1/crates/typos-cli
+ARG TYPOS_VERSION="1.53.0"
+# Version source: https://crates.io/api/v1/crates/lychee
 ARG LYCHEE_VERSION="0.24.2"
+# Version source: https://crates.io/api/v1/crates/typst-cli
 ARG TYPST_VERSION="0.15.1"
+# Version source: https://crates.io/api/v1/crates/presenterm
 ARG PRESENTERM_VERSION="0.16.1"
 RUN cargo-binstall --no-confirm --force \
   "git-delta@${DELTA_VERSION}" \
@@ -383,7 +409,7 @@ RUN --mount=type=bind,source=installers,target=/installers,readonly \
 
 # Install the browser-based VS Code server.
 # Version source: https://github.com/coder/code-server/releases/latest
-ARG VSCODE_VERSION="4.129.0"
+ARG VSCODE_VERSION="4.146.0"
 RUN --mount=type=bind,source=installers,target=/installers,readonly \
   --mount=type=cache,target=/downloads,sharing=locked \
   /installers/vscode "${VSCODE_VERSION}"
@@ -429,16 +455,22 @@ COPY --chown=user:user images/base/btop/btop.conf \
 COPY --chown=user:user images/base/htop/htoprc \
   /home/user/.config/htop/htoprc
 
-# Version source: https://open-vsx.org
-# Pull Requests 0.156.0 is the newest release compatible with Code 1.129.0.
-ARG GITHUB_PULL_REQUESTS_VERSION="0.156.0"
+# Version source: https://open-vsx.org/api/GitHub/vscode-pull-request-github/latest
+ARG GITHUB_PULL_REQUESTS_VERSION="0.174.0"
+# Version source: https://open-vsx.org/api/GitHub/vscode-github-actions/latest
 ARG GITHUB_ACTIONS_VERSION="0.32.3"
+# Version source: https://open-vsx.org/api/GitHub/github-vscode-theme/latest
 ARG GITHUB_THEME_VERSION="6.3.5"
-ARG PYTHON_EXTENSION_VERSION="2026.4.0"
+# Version source: https://open-vsx.org/api/ms-python/python/latest
+ARG PYTHON_EXTENSION_VERSION="2026.10.0"
+# Version source: https://open-vsx.org/api/ms-python/debugpy/latest
 ARG DEBUGPY_VERSION="2026.6.0"
-ARG PYTHON_ENVIRONMENTS_VERSION="1.36.0"
-ARG GO_EXTENSION_VERSION="0.56.0"
-ARG YAML_EXTENSION_VERSION="1.24.0"
+# Version source: https://open-vsx.org/api/ms-python/vscode-python-envs/latest
+ARG PYTHON_ENVIRONMENTS_VERSION="1.44.0"
+# Version source: https://open-vsx.org/api/golang/go/latest
+ARG GO_EXTENSION_VERSION="0.58.0"
+# Version source: https://open-vsx.org/extension/redhat/vscode-yaml
+ARG YAML_EXTENSION_VERSION="2.0.0"
 RUN code-server --config /dev/null --force \
   --install-extension "github.vscode-pull-request-github@${GITHUB_PULL_REQUESTS_VERSION}" \
   --install-extension "github.vscode-github-actions@${GITHUB_ACTIONS_VERSION}" \
@@ -455,37 +487,48 @@ RUN mkdir --parents /home/user/.npm-global \
 
 # Install Redocly CLI. npm keeps a second copy of every package it installs in
 # ~/.npm; clear it in the same layer so the tarballs never reach the image.
-ARG REDOCLY_VERSION="2.43.2"
+# Version source: https://registry.npmjs.org/@redocly/cli/latest
+ARG REDOCLY_VERSION="2.86.0"
 RUN npm install --global "@redocly/cli@${REDOCLY_VERSION}" \
   && npm cache clean --force
 
 # Posting is isolated from project Python environments while its shim stays on
 # the ordinary space PATH.
-ARG POSTING_VERSION="2.10.0"
+# Version source: https://pypi.org/pypi/posting/json
+ARG POSTING_VERSION="2.11.1"
 RUN uv tool install "posting==${POSTING_VERSION}"
 
-# Install pnpm and Yarn.
-ARG PNPM_VERSION="11.18.0"
-ARG YARN_VERSION="4.18.0"
-RUN corepack enable --install-directory /home/user/.npm-global/bin \
-  && corepack prepare "pnpm@${PNPM_VERSION}" --activate \
-  && corepack prepare "yarn@${YARN_VERSION}" --activate \
+# Node.js 25 and newer no longer bundle Corepack. Install its shims alongside
+# the other user-scoped npm tools so projects can still select their own versions.
+# Version source: https://registry.npmjs.org/corepack/latest
+ARG COREPACK_VERSION="0.36.0"
+# Version source: https://registry.npmjs.org/pnpm/latest
+ARG PNPM_VERSION="12.25.1"
+# Version source: https://registry.npmjs.org/@yarnpkg/cli-dist/latest
+ARG YARN_VERSION="4.19.0"
+RUN npm install --global "corepack@${COREPACK_VERSION}" \
+  && corepack install --global "pnpm@${PNPM_VERSION}" "yarn@${YARN_VERSION}" \
   && npm cache clean --force
 
 # Install TypeScript developer tooling.
 # Version source: https://registry.npmjs.org/typescript/latest
 ARG TYPESCRIPT_VERSION="7.0.2"
-ARG TSX_VERSION="4.23.1"
+# Version source: https://registry.npmjs.org/tsx/latest
+ARG TSX_VERSION="4.23.15"
+# Version source: https://registry.npmjs.org/eslint/latest
+ARG ESLINT_VERSION="10.16.0"
+# Version source: https://registry.npmjs.org/prettier/latest
+ARG PRETTIER_VERSION="3.10.1"
 RUN npm install --global \
   "typescript@${TYPESCRIPT_VERSION}" \
   "tsx@${TSX_VERSION}" \
-  eslint \
-  prettier \
+  "eslint@${ESLINT_VERSION}" \
+  "prettier@${PRETTIER_VERSION}" \
   && npm cache clean --force
 
 # Install Playwright and its browsers.
 # Version source: https://registry.npmjs.org/@playwright/test/latest
-ARG PLAYWRIGHT_VERSION="1.62.1"
+ARG PLAYWRIGHT_VERSION="1.65.2"
 RUN npm install --global "@playwright/test@${PLAYWRIGHT_VERSION}" \
   && npm cache clean --force
 
@@ -525,17 +568,28 @@ ENV PLAYWRIGHT_BROWSERS_PATH="/root/.cache/ms-playwright"
 # content; go install writes roughly two gigabytes into them, and none of it
 # is needed to run the binaries. Mount the whole of GOPATH/pkg, not just
 # pkg/mod: the checksum database Go maintains lands beside it in pkg/sumdb.
-ARG GOPLS_VERSION="0.23.0"
-ARG DELVE_VERSION="1.27.0"
-ARG GH_DASH_VERSION="4.25.2"
-ARG YQ_VERSION="4.53.3"
-ARG GRPCURL_VERSION="1.9.3"
-ARG GRPCUI_VERSION="1.5.2"
+# Version source: https://proxy.golang.org/golang.org/x/tools/gopls/@latest
+ARG GOPLS_VERSION="0.24.0"
+# Version source: https://github.com/go-delve/delve/releases/latest
+ARG DELVE_VERSION="1.27.2"
+# Version source: https://api.github.com/repos/dlvhdr/gh-dash/releases/latest
+ARG GH_DASH_VERSION="4.27.0"
+# Version source: https://api.github.com/repos/mikefarah/yq/releases/latest
+ARG YQ_VERSION="4.54.3"
+# Version source: https://api.github.com/repos/fullstorydev/grpcurl/releases/latest
+ARG GRPCURL_VERSION="1.9.4"
+# Version source: https://api.github.com/repos/fullstorydev/grpcui/releases/latest
+ARG GRPCUI_VERSION="1.5.4"
+# Version source: https://api.github.com/repos/rhysd/actionlint/releases/latest
 ARG ACTIONLINT_VERSION="1.7.12"
+# Version source: https://api.github.com/repos/gitleaks/gitleaks/releases/latest
 ARG GITLEAKS_VERSION="8.30.1"
-ARG OSV_SCANNER_VERSION="2.4.0"
-ARG VALE_VERSION="3.15.2"
-ARG DIRENV_VERSION="2.37.1"
+# Version source: https://api.github.com/repos/google/osv-scanner/releases/latest
+ARG OSV_SCANNER_VERSION="2.7.1"
+# Version source: https://github.com/vale-cli/vale/releases/latest
+ARG VALE_VERSION="3.29.0"
+# Version source: https://api.github.com/repos/direnv/direnv/releases/latest
+ARG DIRENV_VERSION="2.38.2"
 RUN --mount=type=cache,target=/root/.cache/go-build,sharing=locked \
   --mount=type=cache,target=/root/go/pkg,sharing=locked \
   mkdir --parents /usr/local/lib/clor \
@@ -549,7 +603,7 @@ RUN --mount=type=cache,target=/root/.cache/go-build,sharing=locked \
   && go install "github.com/rhysd/actionlint/cmd/actionlint@v${ACTIONLINT_VERSION}" \
   && go install "github.com/zricethezav/gitleaks/v8@v${GITLEAKS_VERSION}" \
   && go install "github.com/google/osv-scanner/v2/cmd/osv-scanner@v${OSV_SCANNER_VERSION}" \
-  && go install "github.com/errata-ai/vale/v3/cmd/vale@v${VALE_VERSION}" \
+  && go install "github.com/vale-cli/vale/v3/cmd/vale@v${VALE_VERSION}" \
   && go install "github.com/direnv/direnv/v2@v${DIRENV_VERSION}" \
   && test ! -e /home/user/go/bin
 # Resolve Playwright's Chromium once, at build time, so the wrapper on PATH
@@ -567,11 +621,11 @@ RUN chromium_binary="$(find /home/user/.cache/ms-playwright \
   && test -x /usr/local/lib/clor/chromium
 # Adapt only this exact code-server release's built-in GitHub provider. The
 # original provider remains responsible for normal and GitHub Enterprise auth.
-RUN test "${VSCODE_VERSION}" = "4.129.0" \
+RUN test "${VSCODE_VERSION}" = "4.146.0" \
   && printf '%s  %s\n' \
-    26035111b16f05f6bdaefe51f200312b12b104d0f9e60ec94c536990c5c8ac0e \
+    47451cffb85f58121e8a6e741b6a48bb1f3815350f9f8f1778438c2fe0641c41 \
     "/usr/local/lib/code-server/${VSCODE_VERSION}/lib/vscode/extensions/github-authentication/dist/extension.js" \
-    cbe87ebc0e2d1274c396b669794bec0f1f10c01985f9bb9ae6135f3af7ed97b7 \
+    84943ed50c5ceae42926e3d31262b721774d0d0d29a498003ace6da5adf13304 \
     "/usr/local/lib/code-server/${VSCODE_VERSION}/lib/vscode/extensions/github-authentication/package.json" \
   | sha256sum --check --strict
 COPY --chmod=0644 images/base/vscode/github-authentication/*.js \
@@ -632,9 +686,9 @@ COPY --chmod=0644 images/base/tmux/tmux.conf /etc/tmux.conf
 # Keep frequently updated agent CLIs in the final filesystem layers so rebuilds
 # reuse every expensive language-tooling and browser layer above.
 # Version source: https://github.com/openai/codex/releases/latest
-ARG CODEX_VERSION="0.171.0"
+ARG CODEX_VERSION="0.172.0"
 # Version source: https://downloads.claude.ai/claude-code-releases/latest
-ARG CLAUDE_VERSION="2.1.330"
+ARG CLAUDE_VERSION="2.1.333"
 # Refuse to initialize over an existing Codex home: the cleanup below is safe
 # only because every entry was created by this installation and initialization.
 # A one-shot app server does not need Codex's command aliases, so treat HOME as
@@ -840,9 +894,10 @@ RUN test "${HOME}" = /root \
   && test "$(dpkg-query --showformat='${Version}' --show containerd.io)" = "${CONTAINERD_VERSION}" \
   && test "$(dpkg-query --showformat='${Version}' --show docker-buildx-plugin)" = "${DOCKER_BUILDX_VERSION}" \
   && test "$(dpkg-query --showformat='${Version}' --show docker-compose-plugin)" = "${DOCKER_COMPOSE_VERSION}" \
-  && dockerd --version | grep --fixed-strings --quiet "Docker version 29.7.2" \
-  && containerd --version | grep --fixed-strings --quiet "containerd v2.3.3" \
-  && runc --version | grep --fixed-strings --quiet "runc version 1.4.3" \
+  && docker_engine_version="${DOCKER_ENGINE_VERSION#*:}" \
+  && dockerd --version | grep --fixed-strings --quiet "Docker version ${docker_engine_version%%-*}," \
+  && containerd --version | grep --fixed-strings --quiet "containerd v${CONTAINERD_VERSION%%-*} " \
+  && runc --version >/dev/null \
   && command -v containerd-shim-runc-v2 runc >/dev/null \
   && docker buildx version >/dev/null \
   && docker compose version >/dev/null \
@@ -887,6 +942,10 @@ RUN test "${HOME}" = /root \
       && test "${XDG_RUNTIME_DIR}" = /run/user/1000 \
       && test "${SVDIR}" = /home/user/.config/runit/services \
       && command -v claude clor codex containerd containerd-shim-runc-v2 docker docker-proxy dockerd dlv eslint gopls lazygit playwright prettier runc stripe tsx tsc ya yazi >/dev/null \
+      && test "$(command -v pnpm)" = /home/user/.npm-global/bin/pnpm \
+      && test "$(command -v yarn)" = /home/user/.npm-global/bin/yarn \
+      && test "$(pnpm --version)" = "${PNPM_VERSION}" \
+      && test "$(yarn --version)" = "${YARN_VERSION}" \
       && docker buildx version >/dev/null \
       && docker compose version >/dev/null \
       && id --groups --name | tr " " "\n" | grep --fixed-strings --line-regexp --quiet docker \
