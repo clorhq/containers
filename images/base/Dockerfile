@@ -340,7 +340,7 @@ ARG XH_VERSION="0.26.3"
 ARG HURL_VERSION="8.1.0"
 # Version source: https://api.github.com/repos/hatoo/oha/releases/latest
 ARG OHA_VERSION="1.17.0"
-# Version source: https://crates.io/api/v1/crates/websocat
+# Version source: https://github.com/vi/websocat/releases/latest
 ARG WEBSOCAT_VERSION="1.14.2"
 # Version source: https://crates.io/api/v1/crates/typos-cli
 ARG TYPOS_VERSION="1.53.0"
@@ -360,7 +360,6 @@ RUN cargo-binstall --no-confirm --force \
   "mise@${MISE_VERSION}" \
   "ast-grep@${AST_GREP_VERSION}" \
   "xh@${XH_VERSION}" \
-  "websocat@${WEBSOCAT_VERSION}" \
   "typos-cli@${TYPOS_VERSION}" \
   "lychee@${LYCHEE_VERSION}" \
   "typst-cli@${TYPST_VERSION}" \
@@ -389,9 +388,8 @@ RUN --mount=type=bind,source=installers,target=/installers,readonly \
     /usr/local/bin/ \
   && rm --recursive --force /tmp/yazi
 
-# Hurl's and oha's cargo-binstall metadata do not match the layout of their
-# current release assets. Install the exact upstream artifacts directly and
-# verify the digests GitHub publishes for the selected architecture.
+# Install the upstream artifacts for tools whose cargo-binstall metadata
+# does not find a release binary on every supported architecture.
 RUN --mount=type=bind,source=installers,target=/installers,readonly \
   --mount=type=secret,id=github_token,required=false \
   --mount=type=cache,target=/downloads,sharing=locked \
@@ -405,6 +403,9 @@ RUN --mount=type=bind,source=installers,target=/installers,readonly \
   && oha_binary="$("/installers/verified-github-asset" hatoo/oha "v${OHA_VERSION}" \
     oha-linux-amd64 oha-linux-arm64)" \
   && install --mode=0755 "${oha_binary}" /usr/local/bin/oha \
+  && websocat_binary="$("/installers/verified-github-asset" vi/websocat "v${WEBSOCAT_VERSION}" \
+    websocat.x86_64-unknown-linux-musl websocat.aarch64-unknown-linux-musl)" \
+  && install --mode=0755 "${websocat_binary}" /usr/local/bin/websocat \
   && rm --recursive --force /tmp/hurl
 
 # Install the browser-based VS Code server.
