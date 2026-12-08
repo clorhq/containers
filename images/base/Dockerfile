@@ -447,7 +447,11 @@ RUN --mount=type=bind,source=installers,target=/installers,readonly \
 ARG VSCODE_VERSION="4.146.0"
 RUN --mount=type=bind,source=installers,target=/installers,readonly \
   --mount=type=cache,target=/downloads,sharing=locked \
-  /installers/vscode "${VSCODE_VERSION}"
+  /installers/vscode "${VSCODE_VERSION}" \
+  && mermaid="/usr/local/lib/code-server/${VSCODE_VERSION}/lib/vscode/extensions/mermaid-markdown-features" \
+  && if [ -d "${mermaid}" ]; then \
+    hardlink --ignore-time --respect-name --respect-xattrs --minimum-size 1K "${mermaid}"; \
+  fi
 
 # Open the Source Control view after the workbench starts.
 COPY images/base/vscode/review-mode \
@@ -514,7 +518,8 @@ RUN code-server --config /dev/null --force \
   --install-extension "ms-python.debugpy@${DEBUGPY_VERSION}" \
   --install-extension "ms-python.vscode-python-envs@${PYTHON_ENVIRONMENTS_VERSION}" \
   --install-extension "golang.go@${GO_EXTENSION_VERSION}" \
-  --install-extension "redhat.vscode-yaml@${YAML_EXTENSION_VERSION}"
+  --install-extension "redhat.vscode-yaml@${YAML_EXTENSION_VERSION}" \
+  && rm --recursive --force /home/user/.local/share/code-server/CachedExtensionVSIXs
 
 # Configure per-user npm globals.
 RUN mkdir --parents /home/user/.npm-global \
@@ -531,7 +536,7 @@ RUN npm install --global "@redocly/cli@${REDOCLY_VERSION}" \
 # the ordinary space PATH.
 # Version source: https://pypi.org/pypi/posting/json
 ARG POSTING_VERSION="2.11.1"
-RUN uv tool install "posting==${POSTING_VERSION}"
+RUN uv tool install --no-cache "posting==${POSTING_VERSION}"
 
 # Node.js 25 and newer no longer bundle Corepack. Install its shims alongside
 # the other user-scoped npm tools so projects can still select their own versions.
@@ -627,7 +632,8 @@ ARG VALE_VERSION="3.29.0"
 ARG DIRENV_VERSION="2.38.2"
 RUN --mount=type=cache,target=/root/.cache/go-build,sharing=locked \
   --mount=type=cache,target=/root/go/pkg,sharing=locked \
-  mkdir --parents /usr/local/lib/clor \
+  export GOFLAGS="-ldflags=-w" \
+  && mkdir --parents /usr/local/lib/clor \
   && GOBIN=/usr/local/lib/clor go install "github.com/dlvhdr/gh-dash/v4@v${GH_DASH_VERSION}" \
   && export GOBIN=/usr/local/bin \
   && go install "golang.org/x/tools/gopls@v${GOPLS_VERSION}" \

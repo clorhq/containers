@@ -151,7 +151,7 @@ ARG ORAS_VERSION="1.4.0"
 # megabytes of binaries, and none of it is needed to run them.
 RUN --mount=type=cache,target=/root/.cache/go-build,sharing=locked \
   --mount=type=cache,target=/root/go/pkg,sharing=locked \
-  export GOBIN=/usr/local/bin \
+  export GOBIN=/usr/local/bin GOFLAGS="-ldflags=-w" \
   && go install "helm.sh/helm/v4/cmd/helm@v${HELM_VERSION}" \
   && go install "sigs.k8s.io/kustomize/kustomize/v5@v${KUSTOMIZE_VERSION}" \
   && go install "github.com/derailed/k9s@v${K9S_VERSION}" \
@@ -192,7 +192,7 @@ RUN --mount=type=bind,source=installers,target=/installers,readonly \
 
 # Version source: https://pypi.org/pypi/ansible-core/json
 ARG ANSIBLE_CORE_VERSION="2.22.1"
-RUN uv tool install "ansible-core==${ANSIBLE_CORE_VERSION}" \
+RUN uv tool install --no-cache "ansible-core==${ANSIBLE_CORE_VERSION}" \
   && for tool in /root/.local/bin/ansible*; do \
     ln --symbolic "${tool}" "/usr/local/bin/$(basename "${tool}")"; \
   done

@@ -46,7 +46,8 @@ RUN export UV_PYTHON=/opt/cpython/bin/python3 \
   && uv tool install mypy \
   && uv tool install pyright \
   && uv tool install poetry \
-  && uv tool install ipython
+  && uv tool install ipython \
+  && uv cache clean
 
 RUN --mount=type=bind,source=images/python/tests/stdlib.py,target=/tmp/cpython-stdlib.py,readonly \
   python3 -I /tmp/cpython-stdlib.py

@@ -58,7 +58,7 @@ RUN ln --symbolic --force /opt/cpython/bin/python3 /home/user/.local/bin/python 
   && ln --symbolic --force /opt/cpython/bin/pip3 /home/user/.local/bin/pip3 \
   && uv python pin --global --no-python-downloads "${PYTHON_VERSION}" \
   && uv venv --python /opt/cpython/bin/python3 "${CLOR_DATA_VENV}" \
-  && uv pip install --python "${CLOR_DATA_VENV}/bin/python" \
+  && uv pip install --no-cache --python "${CLOR_DATA_VENV}/bin/python" \
     "jupyterlab==${JUPYTERLAB_VERSION}" \
     "marimo[recommended]==${MARIMO_VERSION}" \
     "harlequin[postgres,mysql,s3]==${HARLEQUIN_VERSION}" \
