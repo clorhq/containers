@@ -8,11 +8,11 @@ Every downloaded tool, including Clor, is pinned to an explicit version and over
 
 | Image | Toolchain | Includes |
 | --- | --- | --- |
-| `software-development-base` | Node, Bun, Deno, Go, Python/uv | Clor, Claude, Codex, code-server, Playwright, gh/gh-dash, lazygit, Yazi, Neovim, API/network clients, quality/security scanners, logs/data/content tools |
+| `software-development-base` | Node, Bun, Deno, Go, Rust, PHP, Ruby, Python/uv | Language servers, Clor, Claude, Codex, code-server, Playwright, gh/gh-dash, lazygit, Yazi, Neovim, API/network clients, quality/security scanners, logs/data/content tools |
 | `software-development-rust` | rustup Rust | clippy, rustfmt, rust-src, rust-analyzer, cargo-nextest, cargo-watch, cargo-edit, cargo-audit |
 | `software-development-go` | Go (from base) | gopls, delve, golangci-lint |
 | `software-development-typescript` | Node, Bun, Deno | eslint, prettier, tailwindcss |
-| `software-development-python` | uv-managed CPython | ruff, mypy, pyright, poetry, ipython |
+| `software-development-python` | Pinned CPython with uv | ruff, mypy, pyright, poetry, ipython |
 | `software-development-zig` | Zig | zls |
 | `software-development-ruby` | Ruby | bundler, rubocop, solargraph |
 | `software-development-data` | Base image with pinned CPython | JupyterLab, Marimo, Harlequin, pandas, Polars, PyArrow, DuckDB |
@@ -33,6 +33,18 @@ supplied interactively or through Clor secrets.
 
 `software-development-base` includes the practical tools below. Exact versions
 are pinned in [`images/base/Dockerfile`](images/base/Dockerfile).
+
+The following commands start language servers over standard input and output
+in Base, Desktop, DevOps, and Data. Configure your LSP client to launch the
+command from the project directory.
+
+| Language | Server command |
+| --- | --- |
+| TypeScript and JavaScript | `tsc --lsp --stdio` |
+| Go | `gopls serve` |
+| Rust | `rust-analyzer` |
+| PHP | `phpactor language-server` |
+| Ruby | `ruby-lsp` |
 
 - **Agents and workspace:** Clor, [Claude Code](https://github.com/anthropics/claude-code),
   [Codex](https://github.com/openai/codex),

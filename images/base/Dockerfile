@@ -1,6 +1,40 @@
 ARG OS_IMAGE="debian:bookworm-slim"
 # Version source: https://github.com/tmux/tmux/releases/latest
 ARG TMUX_VERSION="3.8"
+# Version source: https://www.php.net/releases/index.php?json
+ARG PHP_VERSION="8.6.0"
+# Version source: https://www.ruby-lang.org/en/downloads/releases/
+ARG RUBY_VERSION="4.0.10"
+
+FROM php:${PHP_VERSION}-cli-bookworm AS php-builder
+
+# The upstream CLI leaves mbstring disabled. Phpactor needs it to handle
+# multibyte offsets, so build the extension against this exact PHP ABI.
+RUN apt-get update && apt-get install --no-install-recommends --yes libonig-dev \
+  && docker-php-ext-install -j "$(nproc)" mbstring \
+  && rm --recursive --force /var/lib/apt/lists/*
+
+FROM ruby:${RUBY_VERSION}-slim-bookworm AS ruby-builder
+
+COPY --chmod=0644 images/base/rubygems/operating_system.rb /tmp/rubygems-defaults.rb
+
+# Use the system RubyGems directory so that the runtime and Ruby LSP work
+# for both users without inheriting the donor image's shared writable home.
+# Version source: https://rubygems.org/gems/ruby-lsp
+ARG RUBY_LSP_VERSION="0.26.11"
+# Version source: https://rubygems.org/gems/language_server-protocol
+ARG LANGUAGE_SERVER_PROTOCOL_VERSION="3.17.0.6"
+RUN unset GEM_HOME BUNDLE_APP_CONFIG \
+  && gem install --no-document --minimal-deps \
+    "language_server-protocol:${LANGUAGE_SERVER_PROTOCOL_VERSION}" \
+    "ruby-lsp:${RUBY_LSP_VERSION}" \
+  && gem_dir="$(gem environment home)" \
+  && rm --force \
+    "${gem_dir}/cache/language_server-protocol-${LANGUAGE_SERVER_PROTOCOL_VERSION}.gem" \
+    "${gem_dir}/cache/ruby-lsp-${RUBY_LSP_VERSION}.gem" \
+  && defaults_directory="$(ruby -e 'print RbConfig::CONFIG.fetch("rubylibdir")')/rubygems/defaults" \
+  && install --directory "${defaults_directory}" \
+  && install --mode=0644 /tmp/rubygems-defaults.rb "${defaults_directory}/operating_system.rb"
 
 FROM ${OS_IMAGE} AS tmux-builder
 
@@ -274,7 +308,7 @@ RUN --mount=type=bind,source=installers,target=/installers,readonly \
 
 # Install Go system-wide.
 # Version source: https://go.dev/VERSION?m=text
-ARG GO_VERSION="1.27.4"
+ARG GO_VERSION="1.27.5"
 RUN --mount=type=bind,source=installers,target=/installers,readonly \
   --mount=type=cache,target=/downloads,sharing=locked \
   /installers/go "${GO_VERSION}"
@@ -684,12 +718,60 @@ RUN mkdir --parents \
 COPY --from=tmux-builder /out/tmux /usr/local/bin/tmux
 COPY --chmod=0644 images/base/tmux/tmux.conf /etc/tmux.conf
 
+# Install PHP's CLI and extension development files. The CGI, phpdbg and
+# embedded binaries each contain another copy of the PHP runtime.
+COPY --from=php-builder /usr/local/bin/php /usr/local/bin/phpize /usr/local/bin/php-config /usr/local/bin/phar* /usr/local/bin/
+COPY --from=php-builder /usr/local/include/php/ /usr/local/include/php/
+COPY --from=php-builder /usr/local/lib/php/ /usr/local/lib/php/
+COPY --from=php-builder /usr/local/etc/php/ /usr/local/etc/php/
+COPY --from=php-builder /usr/local/php/man/ /usr/local/share/man/
+COPY --from=ruby-builder /usr/local/bin/ /usr/local/bin/
+COPY --from=ruby-builder /usr/local/lib/ /usr/local/lib/
+COPY --from=ruby-builder /usr/local/include/ /usr/local/include/
+COPY --from=ruby-builder /usr/local/share/man/ /usr/local/share/man/
+COPY --from=ruby-builder /usr/local/etc/gemrc /usr/local/etc/gemrc
+
+RUN apt-get update && apt-get install --no-install-recommends --yes \
+  autoconf \
+  libargon2-1 \
+  libcurl4 \
+  libffi8 \
+  libgmp10 \
+  libonig5 \
+  libreadline8 \
+  libsodium23 \
+  libsqlite3-0 \
+  libssl3 \
+  libxml2 \
+  libyaml-dev \
+  re2c \
+  zlib1g \
+  && rm --recursive --force /var/lib/apt/lists/*
+
+# Version source: https://api.github.com/repos/phpactor/phpactor/releases/latest
+ARG PHPACTOR_VERSION="2026.11.22.0"
+RUN --mount=type=bind,source=installers,target=/installers,readonly \
+  --mount=type=cache,target=/downloads,sharing=locked \
+  --mount=type=secret,id=github_token,required=false \
+  archive="$(/installers/verified-github-asset phpactor/phpactor "${PHPACTOR_VERSION}" phpactor.phar phpactor.phar)" \
+  && install --mode=0755 "${archive}" /usr/local/bin/phpactor
+
+# Install Rust system-wide. Keep Cargo's per-user cache in its default home
+# and direct the space user's cargo-installed binaries to the existing PATH.
+# Version source: https://static.rust-lang.org/dist/channel-rust-stable.toml
+ARG RUST_VERSION="1.100.1"
+RUN --mount=type=bind,source=installers,target=/installers,readonly \
+  --mount=type=cache,target=/downloads,sharing=locked \
+  /installers/rust "${RUST_VERSION}" \
+  && gosu user bash -c 'mkdir --parents /home/user/.cargo \
+    && printf "%s\n" "[install]" "root = \"/home/user/.local\"" >/home/user/.cargo/config.toml'
+
 # Keep frequently updated agent CLIs in the final filesystem layers so rebuilds
 # reuse every expensive language-tooling and browser layer above.
 # Version source: https://github.com/openai/codex/releases/latest
 ARG CODEX_VERSION="0.174.0"
 # Version source: https://downloads.claude.ai/claude-code-releases/latest
-ARG CLAUDE_VERSION="2.1.337"
+ARG CLAUDE_VERSION="2.1.339"
 # Refuse to initialize over an existing Codex home: the cleanup below is safe
 # only because every entry was created by this installation and initialization.
 # A one-shot app server does not need Codex's command aliases, so treat HOME as
@@ -782,7 +864,20 @@ ENTRYPOINT ["/usr/local/lib/clor/start"]
 
 # Exercise the completed image without copying test assets into production.
 FROM base AS test
+ARG PHP_VERSION
+ARG RUBY_VERSION
 COPY --chmod=0755 images/base/tests /usr/local/lib/clor/tests
+RUN --network=none test "$(go env GOVERSION)" = "go${GO_VERSION}" \
+  && test "$(rustc --version | cut --delimiter=' ' --fields=2)" = "${RUST_VERSION}" \
+  && cargo fmt --version \
+  && cargo clippy --version \
+  && test -f "$(rustc --print sysroot)/lib/rustlib/src/rust/library/core/src/lib.rs" \
+  && test -x "$(rustc --print sysroot)/libexec/rust-analyzer-proc-macro-srv" \
+  && test "$(php -r 'echo PHP_VERSION;')" = "${PHP_VERSION}" \
+  && test "$(ruby -e 'print RUBY_VERSION')" = "${RUBY_VERSION}" \
+  && gosu user env HOME=/home/user \
+    PATH="/home/user/.local/bin:/home/user/go/bin:/home/user/.npm-global/bin:${PATH}" \
+    timeout 120s python3 /usr/local/lib/clor/tests/language-servers.py
 # Codex owns the contents and marker format beneath skills/.system. Assert the
 # retained tree is usable without coupling the image to a fixed skill layout.
 RUN test -d /home/user/.codex/packages \
@@ -955,6 +1050,7 @@ RUN test "${HOME}" = /root \
       && test "$(command -v yazi)" = /usr/local/bin/yazi \
       && test "$(command -v gh)" = /usr/local/bin/gh \
       && test "$(command -v gh-dash)" = /usr/local/bin/gh-dash \
+      && test "$(command -v ruby-lsp)" = /usr/local/bin/ruby-lsp \
       && test "$(command -v stripe)" = /usr/local/bin/stripe \
       && ya --version | grep --fixed-strings --quiet "${YAZI_VERSION}" \
       && yazi --version | grep --fixed-strings --quiet "${YAZI_VERSION}" \

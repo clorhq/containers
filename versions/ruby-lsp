@@ -1,0 +1,7 @@
+#!/bin/bash
+set -o errexit
+set -o nounset
+set -o pipefail
+
+curl --fail --silent --show-error --location https://rubygems.org/api/v1/versions/ruby-lsp/latest.json |
+    jq --exit-status --raw-output '.version | select(. != "unknown")'
