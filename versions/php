@@ -1,0 +1,7 @@
+#!/bin/bash
+set -o errexit
+set -o nounset
+set -o pipefail
+
+curl --fail --silent --show-error --location 'https://www.php.net/releases/index.php?json' |
+    jq --exit-status --raw-output 'to_entries | max_by(.key | tonumber) | .value.version'

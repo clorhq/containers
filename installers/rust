@@ -1,0 +1,51 @@
+#!/bin/bash
+set -o errexit
+set -o nounset
+set -o pipefail
+
+VERSION="$1"
+
+case "$(dpkg --print-architecture)" in
+    amd64) TARGET="x86_64-unknown-linux-gnu" ;;
+    arm64) TARGET="aarch64-unknown-linux-gnu" ;;
+    *)
+        printf 'unsupported architecture: %s\n' "$(dpkg --print-architecture)" >&2
+        exit 1
+        ;;
+esac
+
+DIST_URL="https://static.rust-lang.org/dist"
+PREFIX="/opt/rust/${VERSION}"
+EXTRACT_DIR="$(mktemp --directory)"
+trap 'rm --recursive --force "${EXTRACT_DIR}"' EXIT
+
+# Install the compiler and host standard library separately so the full Rust
+# distribution's HTML documentation does not ship in every space.
+for COMPONENT in rustc rust-std cargo rust-analyzer rust-src rustfmt clippy; do
+    PACKAGE="${COMPONENT}-${VERSION}"
+    if [[ "${COMPONENT}" != rust-src ]]; then
+        PACKAGE+="-${TARGET}"
+    fi
+    ARCHIVE="${PACKAGE}.tar.xz"
+    CHECKSUM="${EXTRACT_DIR}/${ARCHIVE}.sha256"
+    curl --fail --silent --show-error --location \
+        --output "${CHECKSUM}" "${DIST_URL}/${ARCHIVE}.sha256"
+
+    if [[ ! -f "/downloads/${ARCHIVE}" ]]; then
+        curl --fail --silent --show-error --location \
+            --output "/downloads/${ARCHIVE}.partial" "${DIST_URL}/${ARCHIVE}"
+        mv "/downloads/${ARCHIVE}.partial" "/downloads/${ARCHIVE}"
+    fi
+    if ! (cd /downloads && sha256sum --check --strict "${CHECKSUM}"); then
+        rm --force "/downloads/${ARCHIVE}"
+        exit 1
+    fi
+
+    tar --extract --xz --directory="${EXTRACT_DIR}" --file="/downloads/${ARCHIVE}"
+    "${EXTRACT_DIR}/${PACKAGE}/install.sh" --prefix="${PREFIX}" --disable-ldconfig
+    rm --recursive --force "${EXTRACT_DIR:?}/${PACKAGE}"
+done
+
+for TOOL in rustc rustdoc cargo rust-analyzer rustfmt cargo-fmt cargo-clippy clippy-driver; do
+    ln --symbolic "${PREFIX}/bin/${TOOL}" "/usr/local/bin/${TOOL}"
+done

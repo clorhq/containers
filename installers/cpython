@@ -1,0 +1,73 @@
+#!/bin/bash
+set -o errexit
+set -o nounset
+set -o pipefail
+
+VERSION="$1"
+PREFIX="/opt/cpython"
+
+case "$(dpkg --print-architecture)" in
+    amd64 | arm64) ;;
+    *)
+        echo "unsupported architecture: $(dpkg --print-architecture)" >&2
+        exit 1
+        ;;
+esac
+
+apt-get update
+apt-get install --no-install-recommends --yes \
+    libbz2-dev \
+    libffi-dev \
+    libgdbm-compat-dev \
+    libgdbm-dev \
+    liblzma-dev \
+    libncurses-dev \
+    libreadline-dev \
+    libsqlite3-dev \
+    libssl-dev \
+    libzstd-dev \
+    tk-dev \
+    uuid-dev \
+    zlib1g-dev
+
+FILENAME="Python-${VERSION}.tar.xz"
+URL="https://www.python.org/ftp/python/${VERSION}/${FILENAME}"
+ARCHIVE="/downloads/${FILENAME}"
+SOURCE_DIR="$(mktemp --directory)"
+trap 'rm --recursive --force "${SOURCE_DIR}"' EXIT
+
+# The versioned release bundle publishes the archive's SHA-256 in base64.
+SHA256="$(curl --fail --silent --show-error --location "${URL}.sigstore" |
+    jq --exit-status --raw-output '.messageSignature.messageDigest | select(.algorithm == "SHA2_256") | .digest' |
+    base64 --decode | xxd -plain -cols 32)"
+if [[ ! "${SHA256}" =~ ^[0-9a-f]{64}$ ]]; then
+    printf 'Invalid SHA-256 for %s\n' "${FILENAME}" >&2
+    exit 1
+fi
+
+if [[ ! -f "${ARCHIVE}" ]]; then
+    curl --fail --silent --show-error --location --output "${ARCHIVE}.partial" "${URL}"
+    mv "${ARCHIVE}.partial" "${ARCHIVE}"
+fi
+if ! printf '%s  %s\n' "${SHA256}" "${ARCHIVE}" | sha256sum --check --strict; then
+    rm --force "${ARCHIVE}"
+    exit 1
+fi
+
+tar --extract --xz --file="${ARCHIVE}" --directory="${SOURCE_DIR}" --strip-components=1
+cd "${SOURCE_DIR}"
+
+# Embed the libpython search path so venvs can run without changing the system loader.
+LDFLAGS="-Wl,-rpath,${PREFIX}/lib" ./configure \
+    --prefix="${PREFIX}" \
+    --enable-shared \
+    --without-static-libpython \
+    --disable-test-modules \
+    --without-system-libmpdec \
+    --with-ensurepip=install
+make --jobs="$(nproc)"
+make install
+find "${PREFIX}/lib" -type f -name '*.so*' -exec strip --strip-debug {} +
+strip --strip-debug "${PREFIX}/bin/python3"
+
+"${PREFIX}/bin/python3" -c 'import bz2, compression.zstd, ctypes, dbm.gnu, dbm.ndbm, decimal, lzma, readline, sqlite3, ssl, tkinter, uuid, zlib'
