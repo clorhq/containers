@@ -1162,6 +1162,7 @@ RUN test "${HOME}" = /root \
     /usr/local/lib/clor/tests/bin/remotion-package-manager \
     /usr/local/lib/clor/tests/bin/remotion-remotion \
     /usr/local/lib/clor/tests/bin/stripe \
+    /usr/local/lib/clor/tests/bin/uname \
     /home/user/.config/runit/services/postgres/run \
     /home/user/.config/runit/services/postgres/log/run \
     /home/user/.config/runit/services/mysql/run \
@@ -1196,6 +1197,7 @@ RUN test "${HOME}" = /root \
     /usr/local/lib/clor/tests/bin/remotion-package-manager \
     /usr/local/lib/clor/tests/bin/remotion-remotion \
     /usr/local/lib/clor/tests/bin/stripe \
+    /usr/local/lib/clor/tests/bin/uname \
     /home/user/.config/runit/services/postgres/run \
     /home/user/.config/runit/services/postgres/log/run \
     /home/user/.config/runit/services/mysql/run \

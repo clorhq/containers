@@ -8,6 +8,10 @@ TEST_ROOT="/tmp/clor-start-tests"
 STUBS_DIRECTORY="/usr/local/lib/clor/tests/bin"
 SYSTEM_PATH="/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin"
 READY_FILE="/run/clor/ready"
+PIN="v1.9.225"
+OLD_VERSION="v1.9.200"
+SPACE_TEST_HOME="${TEST_ROOT}/home"
+CACHE_TEST_DIRECTORY="${TEST_ROOT}/cache"
 
 fail() {
     printf 'start test: %s\n' "$*" >&2
@@ -19,6 +23,64 @@ reset_state() {
     rm --force "${READY_FILE}"
     mkdir --parents "${TEST_ROOT}"
     : >"${TEST_ROOT}/clor.log"
+}
+
+# Write a fake clor binary that reports the given version, owned by the
+# space user so the staging copy can replace it.
+write_clor_binary() {
+    local binary_path="$1"
+    local version="$2"
+
+    mkdir --parents "$(dirname "${binary_path}")"
+    printf '#!/bin/bash\nprintf "clor version %%s\\n" "%s"\n' "${version}" >"${binary_path}"
+    chmod 0755 "${binary_path}"
+}
+
+# Prepare a space home with the baked clor at the given version and, when a
+# cache version is given, a cache holding a clor reporting that version for
+# the given architecture directory name.
+prepare_cache_state() {
+    local installed_version="$1"
+    local cache_architecture="$2"
+    local cache_version="$3"
+
+    reset_state
+    mkdir --parents "${SPACE_TEST_HOME}/.local/bin"
+    write_clor_binary "${SPACE_TEST_HOME}/.local/bin/clor" "${installed_version}"
+    chown --recursive user:user "${SPACE_TEST_HOME}"
+    if [[ -n "${cache_version}" ]]; then
+        write_clor_binary \
+            "${CACHE_TEST_DIRECTORY}/cli/${PIN}/clor-linux-${cache_architecture}" \
+            "${cache_version}"
+        chmod --recursive a=rX "${CACHE_TEST_DIRECTORY}"
+    fi
+}
+
+# Run the managed path against the prepared home and cache with the pinned
+# installer, for the given machine type.
+run_cache_start() {
+    local machine="$1"
+
+    env --ignore-environment \
+        PATH="${STUBS_DIRECTORY}:${SYSTEM_PATH}" \
+        HOME=/root \
+        START_TEST_PIN="${PIN}" \
+        START_TEST_UNAME_MACHINE="${machine}" \
+        BOOTSTRAP_TEST_CLOR_LOG="${TEST_ROOT}/clor.log" \
+        CLOR_SPACE_PATH_PREFIX="${STUBS_DIRECTORY}" \
+        CLOR_SPACE_HOME="${SPACE_TEST_HOME}" \
+        CLOR_NODE_CACHE_DIRECTORY="${CACHE_TEST_DIRECTORY}" \
+        "${START}" 2>"${TEST_ROOT}/stderr.log"
+}
+
+# The installed binary's reported version, read through its own output.
+installed_version() {
+    "${SPACE_TEST_HOME}/.local/bin/clor" version
+}
+
+# Whether any staging file is left behind in the install directory.
+staging_files() {
+    find "${SPACE_TEST_HOME}/.local/bin" -name '.clor.new.*'
 }
 
 # The managed path updates Clor best-effort, then execs the space daemon
@@ -65,6 +127,94 @@ read -r RUN_USER RUN_DIRECTORY RUN_HOME RUN_PATH RUN_RUNTIME_DIRECTORY <<<"${PAS
 [[ "$(stat --format=%U:%G:%a "${RUN_RUNTIME_DIRECTORY}")" == user:user:700 ]] ||
     fail 'passthrough runtime directory has the wrong ownership or mode'
 [[ -f "${READY_FILE}" ]] || fail 'passthrough did not mark readiness'
+
+# A cache holding the pinned release replaces the older installed binary,
+# the installer still runs, and it has nothing to download.
+for MACHINE_CASE in x86_64:amd64 aarch64:arm64 arm64:arm64; do
+    prepare_cache_state "${OLD_VERSION}" "${MACHINE_CASE#*:}" "${PIN}"
+    run_cache_start "${MACHINE_CASE%%:*}"
+    [[ "$(installed_version)" == "clor version ${PIN}" ]] ||
+        fail "cache hit (${MACHINE_CASE}) did not install the cached binary"
+    [[ "$(stat --format=%U:%a "${SPACE_TEST_HOME}/.local/bin/clor")" == user:755 ]] ||
+        fail 'cache hit installed the binary with the wrong owner or mode'
+    [[ -z "$(staging_files)" ]] || fail 'cache hit left a staging file'
+    grep --fixed-strings --quiet 'installer ran' "${SPACE_TEST_HOME}/installer.log" ||
+        fail 'cache hit skipped the installer'
+    ! grep --fixed-strings --quiet 'download' "${SPACE_TEST_HOME}/installer.log" ||
+        fail 'cache hit still took the download path'
+    [[ ! -s "${TEST_ROOT}/stderr.log" ]] || fail 'cache hit printed to stderr'
+    grep --fixed-strings --quiet 'space daemon' "${TEST_ROOT}/clor.log" ||
+        fail 'cache hit blocked the space daemon'
+done
+
+# A missing cache directory is today's behavior: silent, and the installer
+# downloads.
+prepare_cache_state "${OLD_VERSION}" amd64 ""
+run_cache_start x86_64
+[[ "$(installed_version)" == "clor version ${OLD_VERSION}" ]] ||
+    fail 'missing cache changed the installed binary'
+grep --fixed-strings --quiet 'download' "${SPACE_TEST_HOME}/installer.log" ||
+    fail 'missing cache did not leave the download to the installer'
+[[ ! -s "${TEST_ROOT}/stderr.log" ]] || fail 'missing cache printed to stderr'
+grep --fixed-strings --quiet 'space daemon' "${TEST_ROOT}/clor.log" ||
+    fail 'missing cache blocked the space daemon'
+
+# A cached file that reports another version is rejected and its staging
+# copy removed.
+prepare_cache_state "${OLD_VERSION}" amd64 "${OLD_VERSION}"
+run_cache_start x86_64
+[[ "$(installed_version)" == "clor version ${OLD_VERSION}" ]] ||
+    fail 'mismatched cached binary was installed'
+[[ -z "$(staging_files)" ]] || fail 'mismatched cached binary left a staging file'
+grep --fixed-strings --quiet 'installer ran' "${SPACE_TEST_HOME}/installer.log" ||
+    fail 'mismatched cache skipped the installer'
+
+# An installed binary already at the pin is not copied over.
+prepare_cache_state "${PIN}" amd64 "${PIN}"
+printf '#!/bin/bash\nprintf "clor version %s\\n"\n# installed marker\n' "${PIN}" \
+    >"${SPACE_TEST_HOME}/.local/bin/clor"
+run_cache_start x86_64
+grep --fixed-strings --quiet 'installed marker' "${SPACE_TEST_HOME}/.local/bin/clor" ||
+    fail 'current installed binary was replaced from the cache'
+! grep --fixed-strings --quiet 'download' "${SPACE_TEST_HOME}/installer.log" ||
+    fail 'current installed binary still downloaded'
+
+# An unsupported architecture never consults the cache.
+prepare_cache_state "${OLD_VERSION}" amd64 "${PIN}"
+run_cache_start riscv64
+[[ "$(installed_version)" == "clor version ${OLD_VERSION}" ]] ||
+    fail 'unsupported architecture used the cache'
+[[ ! -s "${TEST_ROOT}/stderr.log" ]] || fail 'unsupported architecture printed to stderr'
+
+# A cache entry for the other architecture is a miss.
+prepare_cache_state "${OLD_VERSION}" arm64 "${PIN}"
+run_cache_start x86_64
+[[ "$(installed_version)" == "clor version ${OLD_VERSION}" ]] ||
+    fail 'cache for another architecture was installed'
+
+# The cache is read-only to the script, and a curl failure still reaches the
+# daemon with the message even when a cache is present.
+prepare_cache_state "${OLD_VERSION}" amd64 "${PIN}"
+CACHE_BEFORE="$(find "${CACHE_TEST_DIRECTORY}" -printf '%p %s %m %T@\n' | sort)"
+env --ignore-environment \
+    PATH="${STUBS_DIRECTORY}:${SYSTEM_PATH}" \
+    HOME=/root \
+    START_TEST_CURL_STATUS=7 \
+    START_TEST_PIN="${PIN}" \
+    START_TEST_UNAME_MACHINE=x86_64 \
+    BOOTSTRAP_TEST_CLOR_LOG="${TEST_ROOT}/clor.log" \
+    CLOR_SPACE_PATH_PREFIX="${STUBS_DIRECTORY}" \
+    CLOR_SPACE_HOME="${SPACE_TEST_HOME}" \
+    CLOR_NODE_CACHE_DIRECTORY="${CACHE_TEST_DIRECTORY}" \
+    "${START}" 2>"${TEST_ROOT}/stderr.log"
+grep --fixed-strings --quiet 'Clor update failed, using existing version.' "${TEST_ROOT}/stderr.log" ||
+    fail 'curl failure was not reported'
+grep --fixed-strings --quiet 'space daemon' "${TEST_ROOT}/clor.log" ||
+    fail 'curl failure blocked the space daemon'
+[[ "$(installed_version)" == "clor version ${OLD_VERSION}" ]] ||
+    fail 'curl failure changed the installed binary'
+[[ "${CACHE_BEFORE}" == "$(find "${CACHE_TEST_DIRECTORY}" -printf '%p %s %m %T@\n' | sort)" ]] ||
+    fail 'the cache directory was modified'
 
 rm --recursive --force "${TEST_ROOT}"
 rm --force "${READY_FILE}"
