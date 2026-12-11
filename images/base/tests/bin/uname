@@ -1,0 +1,12 @@
+#!/bin/bash
+set -o errexit
+set -o nounset
+set -o pipefail
+
+# Report START_TEST_UNAME_MACHINE for `uname --machine` so the start tests
+# do not depend on the host architecture; everything else is the real uname.
+if [[ "${1:-}" == "--machine" && -n "${START_TEST_UNAME_MACHINE:-}" ]]; then
+    printf '%s\n' "${START_TEST_UNAME_MACHINE}"
+    exit 0
+fi
+exec /usr/bin/uname "$@"

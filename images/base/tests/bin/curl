@@ -3,10 +3,25 @@ set -o errexit
 set -o nounset
 set -o pipefail
 
-# The start wrapper pipes the installer into Bash; an empty successful
-# script keeps the behavioral tests offline. START_TEST_CURL_STATUS
-# simulates an unreachable release server.
+# The start wrapper fetches the installer once and pipes it into Bash. An
+# empty successful script keeps the behavioral tests offline.
+# START_TEST_CURL_STATUS simulates an unreachable release server. When
+# START_TEST_PIN is set, the script carries that LATEST_VERSION pin and
+# records in ${HOME}/installer.log whether it ran and whether it would have
+# downloaded (the installed binary is not at the pin), as install.sh does.
 if [[ "${START_TEST_CURL_STATUS:-0}" != "0" ]]; then
     exit "${START_TEST_CURL_STATUS}"
 fi
-printf '#!/bin/bash\nexit 0\n'
+if [[ -z "${START_TEST_PIN:-}" ]]; then
+    printf '#!/bin/bash\nexit 0\n'
+    exit 0
+fi
+printf '#!/bin/bash\n'
+printf 'LATEST_VERSION="%s"\n' "${START_TEST_PIN}"
+cat <<'SCRIPT'
+printf 'installer ran\n' >>"${HOME}/installer.log"
+if [[ "$("${HOME}/.local/bin/clor" version 2>/dev/null)" != "clor version ${LATEST_VERSION}" ]]; then
+    printf 'download\n' >>"${HOME}/installer.log"
+fi
+exit 0
+SCRIPT

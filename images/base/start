@@ -1,9 +1,9 @@
 #!/bin/bash
 # The image entrypoint. With arguments, a dev-container passthrough: mark
 # the container ready and run the command as the space user. With none,
-# the managed path: best-effort Clor self-update, then hand the container
-# to the space daemon, which is the init and supervisor of everything
-# else.
+# the managed path: best-effort Clor self-update, seeded from the optional
+# node cache when it holds the pinned release, then hand the container to
+# the space daemon, which is the init and supervisor of everything else.
 set -o errexit
 set -o nounset
 set -o pipefail
@@ -16,6 +16,9 @@ if [[ -n "${CLOR_SPACE_PATH_PREFIX:-}" ]]; then
     SPACE_PATH="${CLOR_SPACE_PATH_PREFIX}:${SPACE_PATH}"
 fi
 SPACE_PATH="${SPACE_PATH}:${PATH}"
+# Optional read-only node cache of Clor releases, laid out as
+# cli/<version>/clor-linux-<arch>. Old daemons do not mount it.
+NODE_CACHE_DIRECTORY="${CLOR_NODE_CACHE_DIRECTORY:-/var/cache/clor}"
 
 install --directory \
     --owner="${SPACE_USER}" \
@@ -37,10 +40,105 @@ if (($# > 0)); then
         "$@"
 fi
 
+# The installer's own comparison of `clor version` output with its pin: the
+# first standalone v?X.Y.Z token, normalized to vX.Y.Z. Empty output means
+# the text was not trustworthy. Kept identical to install.sh so both agree on
+# what "already at this version" means.
+normalize_clor_version() {
+    local output="$1"
+    local version_pattern='(^|[^[:alnum:].])v?([0-9]+\.[0-9]+\.[0-9]+)($|[^[:alnum:].])'
+
+    if [[ "${output}" =~ ${version_pattern} ]]; then
+        printf 'v%s\n' "${BASH_REMATCH[2]}"
+    fi
+}
+
+# Print the release the installer script pins, or nothing when it has no
+# strict LATEST_VERSION="vX.Y.Z" line.
+installer_pinned_version() {
+    local installer_script="$1"
+    local script_line
+    local pin_pattern='^LATEST_VERSION="(v[0-9]+\.[0-9]+\.[0-9]+)"$'
+
+    while IFS= read -r script_line; do
+        if [[ "${script_line}" =~ ${pin_pattern} ]]; then
+            printf '%s\n' "${BASH_REMATCH[1]}"
+            return 0
+        fi
+    done <<<"${installer_script}"
+}
+
+# Print the version a clor binary reports, normalized, run as the space
+# user. Prints nothing when the binary is missing or fails.
+clor_binary_version() {
+    local binary_path="$1"
+    local version_output
+
+    if [[ ! -x "${binary_path}" ]]; then
+        return 0
+    fi
+    if version_output="$(gosu "${SPACE_USER}" env HOME="${SPACE_HOME}" PATH="${SPACE_PATH}" \
+        "${binary_path}" version 2>/dev/null)"; then
+        normalize_clor_version "${version_output}"
+    fi
+}
+
+# Install the pinned release from the optional read-only node cache so the
+# installer finds it current and downloads nothing. A missing, behind, or
+# unusable cache is normal and leaves the installed binary untouched; the
+# installer then behaves exactly as it does without a cache. Always returns
+# success. Nothing is ever written under the cache directory.
+install_cached_clor() {
+    local pinned_version="$1"
+    local machine
+    local architecture
+    local cached_path
+    local installed_path="${SPACE_HOME}/.local/bin/clor"
+    local staging_path="${SPACE_HOME}/.local/bin/.clor.new.cache.$$"
+
+    machine="$(uname --machine)"
+    case "${machine}" in
+        x86_64) architecture="amd64" ;;
+        aarch64 | arm64) architecture="arm64" ;;
+        *) return 0 ;;
+    esac
+
+    cached_path="${NODE_CACHE_DIRECTORY}/cli/${pinned_version}/clor-linux-${architecture}"
+    if [[ ! -f "${cached_path}" || -L "${cached_path}" ]]; then
+        return 0
+    fi
+    if [[ "$(clor_binary_version "${installed_path}")" == "${pinned_version}" ]]; then
+        return 0
+    fi
+
+    if ! gosu "${SPACE_USER}" install --mode=0755 "${cached_path}" "${staging_path}" 2>/dev/null; then
+        rm --force "${staging_path}"
+        return 0
+    fi
+    # Running the copy proves it is complete and built for this architecture.
+    if [[ "$(clor_binary_version "${staging_path}")" != "${pinned_version}" ]]; then
+        printf 'start: ignoring unusable cached Clor binary.\n' >&2
+        rm --force "${staging_path}"
+        return 0
+    fi
+    if ! gosu "${SPACE_USER}" mv --force "${staging_path}" "${installed_path}"; then
+        rm --force "${staging_path}"
+    fi
+    return 0
+}
+
 # A transient update failure must not hide the baked Clor release.
-if ! curl --fail --silent --show-error --location https://clor.com/install.sh |
-    gosu "${SPACE_USER}" env HOME="${SPACE_HOME}" PATH="${SPACE_PATH}" bash >/dev/null; then
+if ! INSTALLER_SCRIPT="$(curl --fail --silent --show-error --location https://clor.com/install.sh)"; then
     printf 'start: Clor update failed, using existing version.\n' >&2
+else
+    PINNED_VERSION="$(installer_pinned_version "${INSTALLER_SCRIPT}")"
+    if [[ -n "${PINNED_VERSION}" ]]; then
+        install_cached_clor "${PINNED_VERSION}"
+    fi
+    if ! printf '%s\n' "${INSTALLER_SCRIPT}" |
+        gosu "${SPACE_USER}" env HOME="${SPACE_HOME}" PATH="${SPACE_PATH}" bash >/dev/null; then
+        printf 'start: Clor update failed, using existing version.\n' >&2
+    fi
 fi
 
 # The daemon stays root (it is the container's init and drops privileges
