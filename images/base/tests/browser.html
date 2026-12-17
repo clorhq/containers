@@ -1,0 +1,15 @@
+<!doctype html>
+<html lang="en">
+    <head>
+        <meta charset="utf-8" />
+        <title>Bundled browser smoke test</title>
+    </head>
+    <body>
+        <main id="report-ready" hidden>Report loaded</main>
+        <script>
+            setTimeout(() => {
+                document.querySelector("#report-ready").hidden = false;
+            }, 800);
+        </script>
+    </body>
+</html>

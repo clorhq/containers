@@ -69,6 +69,26 @@ for PLUGIN in "${PLUGINS[@]}"; do
         '.plugins[$plugin][0].installPath' \
         "${HOME}/.claude/plugins/installed_plugins.json")"
     test -d "${INSTALL_PATH}"
+
+    if [[ "${PLUGIN}" == chrome-devtools-mcp@claude-plugins-official ]]; then
+        # Spaces may have no display or system Chrome. The Chromium wrapper
+        # selects the browser shipped by Playwright and passes --no-sandbox.
+        MANIFEST="${INSTALL_PATH}/.claude-plugin/plugin.json"
+        CONFIGURED_MANIFEST="$(mktemp "${MANIFEST}.XXXXXX")"
+        if ! jq --exit-status '
+            ["--headless", "--executablePath=/usr/local/bin/chromium"] as $flags
+            | .mcpServers["chrome-devtools"].args |= (
+                if type == "array" then (. - $flags) + $flags
+                else error("missing Chrome DevTools MCP launcher arguments")
+                end
+            )
+        ' "${MANIFEST}" >"${CONFIGURED_MANIFEST}"; then
+            rm --force "${CONFIGURED_MANIFEST}"
+            exit 1
+        fi
+        chmod --reference="${MANIFEST}" "${CONFIGURED_MANIFEST}"
+        mv --force --no-target-directory "${CONFIGURED_MANIFEST}" "${MANIFEST}"
+    fi
 done
 
 printf 'claude-plugins: installed %d plugin(s)\n' "${#PLUGINS[@]}"
