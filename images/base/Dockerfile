@@ -1135,6 +1135,7 @@ RUN test "${HOME}" = /root \
   && node --check /usr/local/lib/clor/tests/github-authentication.js \
   && node --check /usr/local/lib/clor/tests/github-authentication-integration.js \
   && node --check /usr/local/lib/clor/tests/vscode-auth-probe/extension.js \
+  && node --check /usr/local/lib/clor/tests/browser.js \
   && shellcheck \
     /usr/local/bin/chromium \
     /usr/local/bin/clor-api-workbench \
@@ -1241,5 +1242,18 @@ RUN gosu user env \
     PLAYWRIGHT_BROWSERS_PATH=/home/user/.cache/ms-playwright \
     PLAYWRIGHT_HEADED=true \
     xvfb-run --auto-servernum node /usr/local/lib/clor/tests/playwright.js
+
+WORKDIR /home/user
+RUN --network=none gosu user env \
+    HOME=/home/user \
+    PATH="/home/user/.local/bin:/home/user/.npm-global/bin:${PATH}" \
+    PLAYWRIGHT_BROWSERS_PATH=/home/user/.cache/ms-playwright \
+    node /usr/local/lib/clor/tests/browser.js playwright
+# The existing MCP launcher uses npx to resolve its pinned server package.
+RUN gosu user env \
+    HOME=/home/user \
+    PATH="/home/user/.local/bin:/home/user/.npm-global/bin:${PATH}" \
+    CHROME_DEVTOOLS_MCP_NO_USAGE_STATISTICS=1 \
+    timeout --kill-after=5s 120s node /usr/local/lib/clor/tests/browser.js mcp
 
 FROM base AS production
