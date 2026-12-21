@@ -11,9 +11,9 @@ space and exits.
 """
 
 import json
-import re
 import sys
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from urllib.parse import parse_qs, urlsplit
 
 SPACE_ID = sys.argv[1] if len(sys.argv) > 1 else "runtime-test-space"
 PORT = int(sys.argv[2]) if len(sys.argv) > 2 else 0
@@ -39,24 +39,34 @@ class PlaneHandler(BaseHTTPRequestHandler):
         if length:
             self.rfile.read(length)
 
+    def route(self):
+        # Plane's space routes name the action in the path and carry the
+        # space in the space_id query parameter.
+        url = urlsplit(self.path)
+        if parse_qs(url.query).get("space_id") != [SPACE_ID]:
+            return None
+        return url.path
+
     def do_GET(self):
-        if self.path == f"/v1/spaces/{SPACE_ID}/bootstrap":
+        path = self.route()
+        if path == "/v1/spaces/bootstrap":
             self.reply(200, {"space": {"id": SPACE_ID, "name": "runtime test"}, "revision": REVISION})
             return
-        if self.path == f"/v1/spaces/{SPACE_ID}/revision":
+        if path == "/v1/spaces/revision":
             self.reply(200, {"revision": REVISION})
             return
-        if self.path == f"/v1/spaces/{SPACE_ID}/credentials":
+        if path == "/v1/spaces/credentials/manifest":
             self.reply(200, {"credentials": []})
             return
         self.reply(404, {"error": "not found"})
 
     def do_POST(self):
         self.drain()
-        if re.fullmatch(f"/v1/spaces/{SPACE_ID}/events", self.path):
+        path = self.route()
+        if path == "/v1/spaces/events/append":
             self.reply(200, {"id": "event", "space_id": SPACE_ID})
             return
-        if re.fullmatch(f"/v1/spaces/{SPACE_ID}/activity", self.path):
+        if path == "/v1/spaces/report-activity":
             self.reply(204)
             return
         self.reply(404, {"error": "not found"})
