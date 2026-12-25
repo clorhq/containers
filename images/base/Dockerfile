@@ -838,6 +838,14 @@ RUN --mount=type=bind,source=installers,target=/installers,readonly \
     PATH="/home/user/.local/bin:/usr/local/bin:/usr/bin:/bin" \
     /installers/claude-plugins /usr/local/lib/clor/claude-plugins
 
+# Antigravity has its own layer, so a bump leaves the agent layers above it alone.
+# Version source: https://github.com/google-antigravity/antigravity-cli/releases/latest
+ARG ANTIGRAVITY_VERSION="1.6.4"
+RUN --mount=type=bind,source=installers,target=/installers,readonly \
+  --mount=type=cache,id=base-user-downloads,target=/downloads,sharing=locked,uid=1000,gid=1000 \
+  --mount=type=secret,id=github_token,required=false,uid=1000,gid=1000 \
+  gosu user env HOME=/home/user /installers/antigravity "${ANTIGRAVITY_VERSION}"
+
 # The Clor CLI is the one unpinned install in the image, and the build
 # entrypoints supply a unique nonce so it runs on every build. Keep it alone in
 # the last layer: the nonce invalidates whatever layer it sits in, and every
@@ -923,7 +931,9 @@ RUN test -d /home/user/.codex/packages \
     /home/user/.local/bin/codex --version)" = "codex-cli ${CODEX_VERSION}" \
   && gosu user env HOME=/home/user \
     /home/user/.local/bin/claude --version \
-    | grep --fixed-strings --quiet "${CLAUDE_VERSION}"
+    | grep --fixed-strings --quiet "${CLAUDE_VERSION}" \
+  && test "$(gosu user env HOME=/home/user AGY_CLI_DISABLE_AUTO_UPDATE=true \
+    /home/user/.local/bin/agy --version)" = "${ANTIGRAVITY_VERSION}"
 # Bash has no long spelling for -c; login mode verifies /etc/profile behavior.
 # The chain is silent, so a failure reports only an exit code. To find out
 # which assertion failed, prefix it with `set -x &&` and rebuild the stage.
@@ -1044,7 +1054,7 @@ RUN test "${HOME}" = /root \
       && test "${PLAYWRIGHT_BROWSERS_PATH}" = /home/user/.cache/ms-playwright \
       && test "${XDG_RUNTIME_DIR}" = /run/user/1000 \
       && test "${SVDIR}" = /home/user/.config/runit/services \
-      && command -v claude clor codex containerd containerd-shim-runc-v2 docker docker-proxy dockerd dlv eslint gopls lazygit playwright prettier runc stripe tsx tsc ya yazi >/dev/null \
+      && command -v agy claude clor codex containerd containerd-shim-runc-v2 docker docker-proxy dockerd dlv eslint gopls lazygit playwright prettier runc stripe tsx tsc ya yazi >/dev/null \
       && test "$(command -v pnpm)" = /home/user/.npm-global/bin/pnpm \
       && test "$(command -v yarn)" = /home/user/.npm-global/bin/yarn \
       && test "$(pnpm --version)" = "${PNPM_VERSION}" \
