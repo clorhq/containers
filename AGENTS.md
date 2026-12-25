@@ -136,9 +136,10 @@ actually used through, and they move faster than anything else pinned here.
 ./versions/codex     # -> CODEX_VERSION in images/base/Dockerfile
 ```
 
-Both live in the layer directly above the Clor installer, so a bump rebuilds
-only that layer and the two below it — never the expensive language, browser,
-or Go tooling layers.
+Both live near the end of the image, so a bump rebuilds only their layer and
+the ones after it — never the expensive language, browser, or Go tooling
+layers. Antigravity (`agy`) has its own layer after the Claude plugins, pinned
+by `ANTIGRAVITY_VERSION` with `versions/antigravity`.
 
 Fetching a release asset directly (no installer of its own) goes through
 `installers/verified-github-asset OWNER/REPO TAG AMD64_ASSET ARM64_ASSET`,

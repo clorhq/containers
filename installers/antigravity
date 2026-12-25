@@ -1,0 +1,26 @@
+#!/bin/bash
+set -o errexit
+set -o nounset
+set -o pipefail
+
+VERSION="$1"
+
+ARCHIVE="$(
+    "$(dirname "$0")/verified-github-asset" \
+        google-antigravity/antigravity-cli \
+        "${VERSION}" \
+        agy_cli_linux_x64.tar.gz \
+        agy_cli_linux_arm64.tar.gz
+)"
+
+BIN_DIR="${HOME}/.local/bin"
+EXTRACT_DIR="$(mktemp --directory)"
+trap 'rm --recursive --force "${EXTRACT_DIR}"' EXIT
+
+tar --extract --gzip \
+    --directory="${EXTRACT_DIR}" \
+    --file="${ARCHIVE}" \
+    antigravity
+mkdir --parents "${BIN_DIR}"
+# The release names its binary antigravity. The command is agy.
+install --mode=0755 "${EXTRACT_DIR}/antigravity" "${BIN_DIR}/agy"
