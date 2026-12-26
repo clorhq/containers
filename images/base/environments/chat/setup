@@ -1,0 +1,62 @@
+#!/bin/bash
+# Prepare a Chat space: scaffold chats/<space ID> from the template beside this
+# script, declare the shared service, and commit exactly the files created here.
+# Runs in the root of the space's repository.
+set -o errexit
+set -o nounset
+set -o pipefail
+
+if [[ -z "${CLOR_SPACE_ID:-}" ]]; then
+    echo "CLOR_SPACE_ID is required" >&2
+    exit 1
+fi
+
+SCRIPT_DIRECTORY="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
+readonly SCRIPT_DIRECTORY
+readonly CHAT_DIRECTORY="chats/${CLOR_SPACE_ID}"
+readonly SERVICE_PATH=".clor/services/chat.toml"
+CREATED_FILES=()
+
+# A repository may use these names for its own files. Leave them alone.
+if [[ -e .clor && ! -d .clor ]] || [[ -e .clor/services && ! -d .clor/services ]]; then
+    exit 0
+fi
+
+if [[ ! -e "${CHAT_DIRECTORY}" ]]; then
+    # Build outside the repository so a failed install leaves no partial chat
+    # that a later run would mistake for a finished one.
+    CHAT_STAGING_DIRECTORY="$(mktemp --directory)"
+    trap 'rm --recursive --force -- "${CHAT_STAGING_DIRECTORY}"' EXIT
+    cp --recursive -- "${SCRIPT_DIRECTORY}/template/." "${CHAT_STAGING_DIRECTORY}"
+    # The template stores this file undotted so that it does not apply inside
+    # the repository the template itself lives in.
+    mv -- "${CHAT_STAGING_DIRECTORY}/gitignore" "${CHAT_STAGING_DIRECTORY}/.gitignore"
+
+    (
+        cd -- "${CHAT_STAGING_DIRECTORY}"
+        npm ci --no-audit --no-fund
+        npm run build
+    )
+
+    mkdir --parents chats
+    mv -- "${CHAT_STAGING_DIRECTORY}" "${CHAT_DIRECTORY}"
+    CREATED_FILES+=(
+        "${CHAT_DIRECTORY}/.gitignore"
+        "${CHAT_DIRECTORY}/astro.config.mjs"
+        "${CHAT_DIRECTORY}/package.json"
+        "${CHAT_DIRECTORY}/package-lock.json"
+        "${CHAT_DIRECTORY}/scripts/serve"
+        "${CHAT_DIRECTORY}/src/pages/index.astro"
+    )
+fi
+
+if [[ ! -e "${SERVICE_PATH}" ]]; then
+    mkdir --parents .clor/services
+    cp -- "${SCRIPT_DIRECTORY}/service.toml" "${SERVICE_PATH}"
+    CREATED_FILES+=("${SERVICE_PATH}")
+fi
+
+if ((${#CREATED_FILES[@]} > 0)); then
+    git add --force -- "${CREATED_FILES[@]}"
+    git commit --only --message "Initialize chat ${CLOR_SPACE_ID}" -- "${CREATED_FILES[@]}"
+fi

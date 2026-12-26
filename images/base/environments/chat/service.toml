@@ -1,0 +1,8 @@
+version = 1
+name = 'Chat'
+
+[server]
+command = 'chats/$CLOR_SPACE_ID/scripts/serve'
+port = 4321
+restart = 'on_failure'
+watch = false

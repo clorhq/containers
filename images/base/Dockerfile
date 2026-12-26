@@ -846,6 +846,11 @@ RUN --mount=type=bind,source=installers,target=/installers,readonly \
   --mount=type=secret,id=github_token,required=false,uid=1000,gid=1000 \
   gosu user env HOME=/home/user /installers/antigravity "${ANTIGRAVITY_VERSION}"
 
+# Setup scripts and templates for Clor's environment presets, one directory per
+# preset. They are small and change often, so they sit below every tool layer.
+# The scripts keep the executable bit they are committed with.
+COPY images/base/environments /usr/local/share/clor/environments
+
 # The Clor CLI is the one unpinned install in the image, and the build
 # entrypoints supply a unique nonce so it runs on every build. Keep it alone in
 # the last layer: the nonce invalidates whatever layer it sits in, and every
@@ -1087,7 +1092,11 @@ RUN test "${HOME}" = /root \
       && test -w /home/user/.config/runit/services/postgres/run \
       && test -w /home/user/.config/postgresql/postgresql.conf \
       && test -w /home/user/.config/mysql/my.cnf \
-      && test -w /home/user/.config/redis/redis.conf' \
+      && test -w /home/user/.config/redis/redis.conf \
+      && test -x /usr/local/share/clor/environments/chat/setup \
+      && test -r /usr/local/share/clor/environments/chat/service.toml \
+      && test -r /usr/local/share/clor/environments/chat/template/package-lock.json \
+      && test -x /usr/local/share/clor/environments/chat/template/scripts/serve' \
   && gosu user env HOME=/home/user bash --login -ic \
     'type _completion_loader >/dev/null \
       && { _completion_loader docker; test "${?}" = 124; } \
@@ -1104,12 +1113,15 @@ RUN test "${HOME}" = /root \
     /usr/local/bin/stripe \
     /usr/local/lib/clor/start \
     /usr/local/lib/clor/user-services \
+    /usr/local/share/clor/environments/chat/setup \
+    /usr/local/share/clor/environments/chat/template/scripts/serve \
     /usr/local/lib/clor/tests/gh \
     /usr/local/lib/clor/tests/gh-dash \
     /usr/local/lib/clor/tests/claude-plugins \
     /usr/local/lib/clor/tests/clor-api-workbench \
     /usr/local/lib/clor/tests/clor-node-app \
     /usr/local/lib/clor/tests/docker-runtime \
+    /usr/local/lib/clor/tests/environment-chat \
     /usr/local/lib/clor/tests/start \
     /usr/local/lib/clor/tests/user-services \
     /usr/local/lib/clor/tests/remotion-space \
@@ -1156,18 +1168,22 @@ RUN test "${HOME}" = /root \
     /usr/local/bin/stripe \
     /usr/local/lib/clor/start \
     /usr/local/lib/clor/user-services \
+    /usr/local/share/clor/environments/chat/setup \
+    /usr/local/share/clor/environments/chat/template/scripts/serve \
     /usr/local/lib/clor/tests/gh \
     /usr/local/lib/clor/tests/gh-dash \
     /usr/local/lib/clor/tests/claude-plugins \
     /usr/local/lib/clor/tests/clor-api-workbench \
     /usr/local/lib/clor/tests/clor-node-app \
     /usr/local/lib/clor/tests/docker-runtime \
+    /usr/local/lib/clor/tests/environment-chat \
     /usr/local/lib/clor/tests/start \
     /usr/local/lib/clor/tests/user-services \
     /usr/local/lib/clor/tests/remotion-space \
     /usr/local/lib/clor/tests/stripe \
     /usr/local/lib/clor/tests/bin/clor \
     /usr/local/lib/clor/tests/bin/curl \
+    /usr/local/lib/clor/tests/bin/environment-chat-npm \
     /usr/local/lib/clor/tests/bin/remotion-git \
     /usr/local/lib/clor/tests/bin/remotion-npx \
     /usr/local/lib/clor/tests/bin/remotion-package-manager \
@@ -1191,18 +1207,22 @@ RUN test "${HOME}" = /root \
     /usr/local/bin/stripe \
     /usr/local/lib/clor/start \
     /usr/local/lib/clor/user-services \
+    /usr/local/share/clor/environments/chat/setup \
+    /usr/local/share/clor/environments/chat/template/scripts/serve \
     /usr/local/lib/clor/tests/gh \
     /usr/local/lib/clor/tests/gh-dash \
     /usr/local/lib/clor/tests/claude-plugins \
     /usr/local/lib/clor/tests/clor-api-workbench \
     /usr/local/lib/clor/tests/clor-node-app \
     /usr/local/lib/clor/tests/docker-runtime \
+    /usr/local/lib/clor/tests/environment-chat \
     /usr/local/lib/clor/tests/start \
     /usr/local/lib/clor/tests/user-services \
     /usr/local/lib/clor/tests/remotion-space \
     /usr/local/lib/clor/tests/stripe \
     /usr/local/lib/clor/tests/bin/clor \
     /usr/local/lib/clor/tests/bin/curl \
+    /usr/local/lib/clor/tests/bin/environment-chat-npm \
     /usr/local/lib/clor/tests/bin/remotion-git \
     /usr/local/lib/clor/tests/bin/remotion-npx \
     /usr/local/lib/clor/tests/bin/remotion-package-manager \
@@ -1221,6 +1241,7 @@ RUN test "${HOME}" = /root \
   && /usr/local/lib/clor/tests/claude-plugins \
   && /usr/local/lib/clor/tests/clor-node-app \
   && /usr/local/lib/clor/tests/clor-api-workbench \
+  && gosu user env HOME=/home/user /usr/local/lib/clor/tests/environment-chat \
   && /usr/local/lib/clor/tests/gh \
   && /usr/local/lib/clor/tests/gh-dash \
   && /usr/local/lib/clor/tests/remotion-space \
