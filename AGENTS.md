@@ -80,6 +80,7 @@ curl --fail --silent --show-error --head \
 | Path | Purpose |
 | --- | --- |
 | `images/<name>/Dockerfile` | One image per directory |
+| `images/base/environments/<preset slug>/` | Setup script and template files for one Clor environment preset |
 | `images/<name>/tests/` | Test assets copied only into the `test` stage, never into `production` |
 | `installers/<tool>` | In-container install script; takes the version as `$1` |
 | `installers/verified-github-asset` | Resolves and checksum-verifies a per-arch GitHub release asset |
@@ -320,6 +321,36 @@ node can run: **Docker Engine 23.0 or newer**. Do not remove
 When measuring, attribute layers to the `RUN` that produced them rather than
 reading totals: fetch the manifest, fetch the config blob, and zip
 `.history[] | select(.empty_layer != true)` against `.layers[]`.
+
+### Environment presets
+
+`images/base/environments/<preset slug>/` holds the files a Clor environment
+preset needs in a new space. The tree is copied to
+`/usr/local/share/clor/environments/` in the base image, in its own small layer
+just above the Clor layer, and the preset in Plane runs
+`/usr/local/share/clor/environments/<preset slug>/setup`.
+
+- **The directory name is the preset's slug**, such as `chat`.
+- **`setup` is the entry point.** It runs as the space user in the repository
+  root and finds its other files beside itself through `BASH_SOURCE`. Commit it
+  with mode 0755, because the `COPY` keeps the modes from the tree.
+- **`template/` holds the files that setup copies into the repository.** A
+  Node.js template ships a `package-lock.json` for `npm ci`. When a dependency
+  changes, regenerate the lockfile with `npm install --package-lock-only` in a
+  directory outside this repository. Never commit or bake in `node_modules`.
+- **A template's `.gitignore` is stored as `gitignore`**, so that it does not
+  apply inside this repository. Setup renames it.
+- **Each preset has a test** at `images/base/tests/environment-<preset slug>`,
+  run in the `test` stage as the space user. Its fakes are in
+  `images/base/tests/bin/`.
+
+**Release the image first.** A Plane preset that calls a file in this tree can
+ship only after the image containing the file is published and Plane pins that
+image. Otherwise setup fails in every new space. For the same reason, keep a
+file in place until no released preset calls it.
+
+`remotion-space`, `clor-node-app` and `clor-api-workbench` are commands on
+`PATH` that existing presets call by name. They stay in `/usr/local/bin`.
 
 ### Claude Code plugins
 

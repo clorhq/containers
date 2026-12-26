@@ -1,0 +1,35 @@
+#!/bin/bash
+set -o errexit
+set -o nounset
+set -o pipefail
+
+{
+    printf 'npm'
+    printf ' %q' "$@"
+    printf '\n'
+} >>"${ENVIRONMENT_CHAT_TEST_LOG}"
+
+case "${1:-} ${2:-}" in
+    "ci "*)
+        if [[ -n "${ENVIRONMENT_CHAT_TEST_FAIL_INSTALL:-}" ]]; then
+            exit 1
+        fi
+        test -f package-lock.json
+        mkdir --parents node_modules/.bin
+        printf '#!/bin/bash\n' >node_modules/.bin/astro
+        chmod 0755 node_modules/.bin/astro
+        ;;
+    "run build")
+        mkdir --parents dist
+        printf 'built\n' >dist/index.html
+        ;;
+    "run preview")
+        printf 'preview pid=%s directory=%s background=%s\n' \
+            "$$" "${PWD}" "${ASTRO_PREVIEW_BACKGROUND:-unset}" \
+            >>"${ENVIRONMENT_CHAT_TEST_LOG}"
+        ;;
+    *)
+        printf 'environment-chat-npm: unexpected arguments: %s\n' "$*" >&2
+        exit 2
+        ;;
+esac

@@ -1,0 +1,24 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width" />
+    <meta name="description" content="Chat canvas" />
+    <title>Canvas</title>
+  </head>
+  <body>
+    <main>
+      <p>Nothing here yet</p>
+    </main>
+  </body>
+</html>
+
+<style>
+  :global(*) { box-sizing: border-box; }
+  :global(html) { color-scheme: light; background: #f5f4ef; color: #292b27; font-family: ui-sans-serif, system-ui, sans-serif; }
+  :global(body) { display: grid; min-height: 100vh; margin: 0; place-items: center; }
+  main { width: min(100% - 2rem, 30rem); padding: 3rem 1rem; text-align: center; }
+  p { margin: 0; color: #6b6f67; font-size: 0.875rem; }
+  @media (max-width: 480px) { main { padding-inline: 0.5rem; } }
+  @media print { @page { margin: 18mm; } :global(html) { background: white; color: black; } :global(body) { min-height: auto; } main { width: 100%; padding: 0; } }
+</style>

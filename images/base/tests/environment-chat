@@ -1,0 +1,255 @@
+#!/bin/bash
+set -o errexit
+set -o nounset
+set -o pipefail
+
+ENVIRONMENT="${ENVIRONMENT_CHAT_DIRECTORY:-/usr/local/share/clor/environments/chat}"
+SOURCE_BIN="${ENVIRONMENT_CHAT_TEST_BIN:-/usr/local/lib/clor/tests/bin}"
+TEST_ROOT="$(mktemp --directory)"
+trap 'rm --recursive --force -- "${TEST_ROOT}"' EXIT
+STUB_BIN="${TEST_ROOT}/bin"
+LOG="${TEST_ROOT}/commands.log"
+SYSTEM_PATH="/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin"
+SERVICE_PATH=".clor/services/chat.toml"
+
+FIRST_ID="01990f47-2f9d-7ae0-8685-dab08ae4ee10"
+SECOND_ID="01990f47-4765-78ed-a837-a9f6cbff3671"
+CUSTOM_ID="01990f47-8b02-794f-9c4c-d48aae70da3f"
+
+fail() {
+    printf 'environment-chat test: %s\n' "$*" >&2
+    exit 1
+}
+
+assert_equal() {
+    local description="$1"
+    local expected="$2"
+    local actual="$3"
+    [[ "${actual}" == "${expected}" ]] ||
+        fail "${description}: got '${actual}', want '${expected}'"
+}
+
+assert_contains() {
+    local path="$1"
+    local fragment="$2"
+    grep --quiet --fixed-strings -- "${fragment}" "${path}" ||
+        fail "${path} does not contain: ${fragment}"
+}
+
+# Print every path outside .git with its type, mode, and contents digest.
+snapshot() {
+    local directory="$1"
+    (
+        cd "${directory}"
+        find . -path ./.git -prune -o -printf '%p %y %m\n' | sort
+        find . -path ./.git -prune -o -type f -exec sha256sum {} + | sort
+    )
+}
+
+create_repository() {
+    local directory="$1"
+    git init --quiet "${directory}"
+    git -C "${directory}" config user.name "Alex Example"
+    git -C "${directory}" config user.email "alex@example.com"
+}
+
+run_setup() {
+    local directory="$1"
+    local space_id="$2"
+    shift 2
+    : >"${LOG}"
+    (
+        cd "${directory}"
+        env "$@" \
+            PATH="${STUB_BIN}:${SYSTEM_PATH}" \
+            ENVIRONMENT_CHAT_TEST_LOG="${LOG}" \
+            CLOR_SPACE_ID="${space_id}" \
+            "${ENVIRONMENT}/setup"
+    ) >"${TEST_ROOT}/setup.out" 2>&1
+}
+
+mkdir "${STUB_BIN}"
+ln --symbolic "${SOURCE_BIN}/environment-chat-npm" "${STUB_BIN}/npm"
+
+# A shared repository with its own Clor settings, a staged change, an unstaged
+# change, and an untracked file. Setup must leave all of them as they are.
+REPOSITORY="${TEST_ROOT}/repository"
+create_repository "${REPOSITORY}"
+mkdir "${REPOSITORY}/.clor"
+printf 'existing = true\n' >"${REPOSITORY}/.clor/settings.toml"
+printf 'shared repository\n' >"${REPOSITORY}/README.md"
+printf 'original\n' >"${REPOSITORY}/dirty.txt"
+git -C "${REPOSITORY}" add --all
+git -C "${REPOSITORY}" commit --quiet --message "Seed shared repository"
+printf 'staged change\n' >"${REPOSITORY}/README.md"
+git -C "${REPOSITORY}" add README.md
+printf 'unstaged change\n' >"${REPOSITORY}/dirty.txt"
+printf 'untracked file\n' >"${REPOSITORY}/notes.txt"
+UNRELATED_STATUS="$(printf 'M  README.md\n M dirty.txt\n?? notes.txt')"
+
+# The space ID is required.
+if run_setup "${REPOSITORY}" ""; then
+    fail 'setup accepted an empty CLOR_SPACE_ID'
+fi
+assert_contains "${TEST_ROOT}/setup.out" 'CLOR_SPACE_ID is required'
+
+# A failed install leaves nothing behind, so the next run starts over.
+BEFORE="$(snapshot "${REPOSITORY}")"
+if run_setup "${REPOSITORY}" "${FIRST_ID}" ENVIRONMENT_CHAT_TEST_FAIL_INSTALL=true; then
+    fail 'setup succeeded after a failed install'
+fi
+assert_equal 'repository after a failed install' "${BEFORE}" "$(snapshot "${REPOSITORY}")"
+
+# A fresh setup installs from the shipped lockfile, builds, and commits exactly
+# the files it created.
+run_setup "${REPOSITORY}" "${FIRST_ID}" || fail "setup failed: $(<"${TEST_ROOT}/setup.out")"
+assert_equal 'setup commands' \
+    "$(printf 'npm ci --no-audit --no-fund\nnpm run build')" "$(<"${LOG}")"
+FIRST_CHAT="${REPOSITORY}/chats/${FIRST_ID}"
+assert_equal 'committed files' \
+    "$(printf '%s\n' \
+        "A ${SERVICE_PATH}" \
+        "A chats/${FIRST_ID}/.gitignore" \
+        "A chats/${FIRST_ID}/astro.config.mjs" \
+        "A chats/${FIRST_ID}/package-lock.json" \
+        "A chats/${FIRST_ID}/package.json" \
+        "A chats/${FIRST_ID}/scripts/serve" \
+        "A chats/${FIRST_ID}/src/pages/index.astro" | sort)" \
+    "$(git -C "${REPOSITORY}" show --pretty=format: --name-status HEAD | tr '\t' ' ' | sort)"
+assert_equal 'commit subject' "Initialize chat ${FIRST_ID}" \
+    "$(git -C "${REPOSITORY}" log -1 --pretty=%s)"
+# This also proves that the generated .gitignore hides node_modules and dist.
+assert_equal 'status after setup' "${UNRELATED_STATUS}" \
+    "$(git -C "${REPOSITORY}" status --porcelain --untracked-files=all)"
+assert_equal 'existing settings' 'existing = true' "$(<"${REPOSITORY}/.clor/settings.toml")"
+[[ -f "${FIRST_CHAT}/dist/index.html" ]] || fail 'setup did not keep the build'
+
+# Every template file reaches the chat unchanged.
+for FILE in astro.config.mjs package.json package-lock.json scripts/serve src/pages/index.astro; do
+    cmp "${ENVIRONMENT}/template/${FILE}" "${FIRST_CHAT}/${FILE}" || fail "${FILE} differs"
+done
+cmp "${ENVIRONMENT}/template/gitignore" "${FIRST_CHAT}/.gitignore" || fail '.gitignore differs'
+[[ ! -e "${FIRST_CHAT}/gitignore" ]] || fail 'setup left the undotted gitignore behind'
+cmp "${ENVIRONMENT}/service.toml" "${REPOSITORY}/${SERVICE_PATH}" || fail 'service differs'
+[[ -x "${FIRST_CHAT}/scripts/serve" ]] || fail 'the launcher is not executable'
+
+# The parts of the generated files that Clor and the agent prompt rely on.
+# shellcheck disable=SC2016 # The service command is stored unexpanded.
+SERVICE_COMMAND='chats/$CLOR_SPACE_ID/scripts/serve'
+for FRAGMENT in "command = '${SERVICE_COMMAND}'" 'port = 4321' \
+    "restart = 'on_failure'" 'watch = false'; do
+    assert_contains "${REPOSITORY}/${SERVICE_PATH}" "${FRAGMENT}"
+done
+assert_contains "${FIRST_CHAT}/astro.config.mjs" 'devToolbar: { enabled: false }'
+assert_contains "${FIRST_CHAT}/astro.config.mjs" 'vite: { server: { hmr: false } }'
+assert_contains "${FIRST_CHAT}/.gitignore" '*.sqlite-wal'
+PAGE="${FIRST_CHAT}/src/pages/index.astro"
+for FRAGMENT in '@media print' '@media (max-width: 480px)' 'Nothing here yet'; do
+    assert_contains "${PAGE}" "${FRAGMENT}"
+done
+if grep --quiet --ignore-case --extended-regexp 'preview|CLOR_SPACE_ID' "${PAGE}"; then
+    fail 'the starter page exposes setup details'
+fi
+
+# The lockfile must describe package.json, or npm ci refuses to install.
+node - "${ENVIRONMENT}/template" <<'NODE' || fail 'package.json and package-lock.json disagree'
+const fs = require("fs");
+const [manifest, lock] = ["package.json", "package-lock.json"].map((name) =>
+    JSON.parse(fs.readFileSync(`${process.argv[2]}/${name}`, "utf8")));
+const version = manifest.dependencies.astro;
+const pinned = /^\d+\.\d+\.\d+$/.test(version)
+    && lock.packages[""].dependencies.astro === version
+    && lock.packages["node_modules/astro"].version === version;
+process.exit(pinned ? 0 : 1);
+NODE
+
+# A second chat adds only its own directory.
+FIRST_SNAPSHOT="$(snapshot "${FIRST_CHAT}")"
+run_setup "${REPOSITORY}" "${SECOND_ID}" || fail 'setup failed for a second chat'
+assert_equal 'first chat after a second setup' "${FIRST_SNAPSHOT}" "$(snapshot "${FIRST_CHAT}")"
+if git -C "${REPOSITORY}" show --pretty=format: --name-only HEAD |
+    grep --invert-match "^chats/${SECOND_ID}/"; then
+    fail 'the second commit contains files outside its chat'
+fi
+
+# Setup is a no-op for a chat that exists, whether it made it or not.
+CUSTOM_CHAT="${REPOSITORY}/chats/${CUSTOM_ID}"
+mkdir --parents "${CUSTOM_CHAT}/scripts"
+printf 'custom launcher\n' >"${CUSTOM_CHAT}/scripts/serve"
+for SPACE_ID in "${SECOND_ID}" "${CUSTOM_ID}"; do
+    BEFORE="$(snapshot "${REPOSITORY}")"
+    HEAD_BEFORE="$(git -C "${REPOSITORY}" rev-parse HEAD)"
+    run_setup "${REPOSITORY}" "${SPACE_ID}" || fail "setup failed for existing chat ${SPACE_ID}"
+    [[ ! -s "${LOG}" ]] || fail "setup ran npm for existing chat ${SPACE_ID}"
+    assert_equal 'repository after a rerun' "${BEFORE}" "$(snapshot "${REPOSITORY}")"
+    assert_equal 'HEAD after a rerun' "${HEAD_BEFORE}" "$(git -C "${REPOSITORY}" rev-parse HEAD)"
+done
+
+# A repository that uses .clor or .clor/services as a file is left alone.
+for NAME in .clor .clor/services; do
+    OCCUPIED="${TEST_ROOT}/occupied-${NAME##*/}"
+    mkdir --parents "$(dirname "${OCCUPIED}/${NAME}")"
+    printf 'existing Clor configuration\n' >"${OCCUPIED}/${NAME}"
+    BEFORE="$(snapshot "${OCCUPIED}")"
+    run_setup "${OCCUPIED}" "${FIRST_ID}" || fail "setup failed when ${NAME} is a file"
+    assert_equal "directory with a ${NAME} file" "${BEFORE}" "$(snapshot "${OCCUPIED}")"
+done
+
+# Run the shared service command from a shell. The launcher replaces that shell,
+# so signals sent to the service reach the server.
+serve() {
+    local space_id="$1"
+    : >"${LOG}"
+    (
+        cd "${REPOSITORY}"
+        exec env \
+            PATH="${STUB_BIN}:${SYSTEM_PATH}" \
+            ENVIRONMENT_CHAT_TEST_LOG="${LOG}" \
+            CLOR_SPACE_ID="${space_id}" \
+            PORT=4399 \
+            bash -c "exec ${SERVICE_COMMAND}"
+    ) &
+    SERVE_PID="$!"
+    wait "${SERVE_PID}" || fail "the launcher failed for ${space_id}"
+}
+
+PREVIEW='npm run preview -- --host 0.0.0.0 --port 4399'
+serve "${FIRST_ID}"
+assert_equal 'launcher commands with dependencies installed' \
+    "$(printf '%s\npreview pid=%s directory=%s background=0' \
+        "${PREVIEW}" "${SERVE_PID}" "${FIRST_CHAT}")" \
+    "$(<"${LOG}")"
+
+rm --recursive "${FIRST_CHAT}/node_modules"
+serve "${FIRST_ID}"
+assert_equal 'launcher commands without dependencies' \
+    "$(printf 'npm ci --no-audit --no-fund\n%s\npreview pid=%s directory=%s background=0' \
+        "${PREVIEW}" "${SERVE_PID}" "${FIRST_CHAT}")" \
+    "$(<"${LOG}")"
+[[ -x "${FIRST_CHAT}/node_modules/.bin/astro" ]] || fail 'the launcher did not restore dependencies'
+
+# One chat can move to another framework and back. The shared service command
+# stays the same, and the other chat is not affected.
+SECOND_CHAT="${REPOSITORY}/chats/${SECOND_ID}"
+SERVICE_BEFORE="$(<"${REPOSITORY}/${SERVICE_PATH}")"
+FIRST_SNAPSHOT="$(snapshot "${FIRST_CHAT}")"
+TREE_BEFORE="$(git -C "${REPOSITORY}" rev-parse "HEAD:chats/${SECOND_ID}")"
+rm --recursive "${SECOND_CHAT}"/{node_modules,dist,src,package.json,package-lock.json,astro.config.mjs}
+cat >"${SECOND_CHAT}/scripts/serve" <<'LAUNCHER'
+#!/bin/bash
+printf 'replacement port=%s\n' "${PORT}" >>"${ENVIRONMENT_CHAT_TEST_LOG}"
+LAUNCHER
+git -C "${REPOSITORY}" add --all -- "chats/${SECOND_ID}"
+git -C "${REPOSITORY}" commit --quiet --message "Migrate chat" -- "chats/${SECOND_ID}"
+run_setup "${REPOSITORY}" "${SECOND_ID}" || fail 'setup failed for a migrated chat'
+serve "${SECOND_ID}"
+assert_equal 'migrated launcher' 'replacement port=4399' "$(<"${LOG}")"
+assert_equal 'first chat after a migration' "${FIRST_SNAPSHOT}" "$(snapshot "${FIRST_CHAT}")"
+assert_equal 'service after a migration' "${SERVICE_BEFORE}" "$(<"${REPOSITORY}/${SERVICE_PATH}")"
+# Git refuses to revert over staged changes, so set the unrelated ones aside.
+git -C "${REPOSITORY}" stash push --quiet
+git -C "${REPOSITORY}" revert --no-edit HEAD >/dev/null
+assert_equal 'chat tree after a revert' "${TREE_BEFORE}" \
+    "$(git -C "${REPOSITORY}" rev-parse "HEAD:chats/${SECOND_ID}")"
+
+printf 'environment-chat test: ok\n'
