@@ -260,12 +260,14 @@ uid 1000. The installers themselves are bind-mounted read-only from
   everything-is-pinned rule, and the build asserts it is non-empty. That layer
   holds the Clor installer and nothing else — see "Image size" below.
 - The managed entrypoint (`images/base/start`) fetches `https://clor.com/install.sh`
-  once and runs it as the space user. When a node mounts a read-only cache at
-  `/var/cache/clor` (laid out as `cli/<version>/clor-linux-<arch>`) and the
-  script's `LATEST_VERSION` pin is present there, the entrypoint first copies
-  that binary over `~/.local/bin/clor` after checking that it reports the pin,
-  so the installer finds the release current and downloads nothing. A missing
-  or behind cache is normal and falls back to the installer's own download.
+  and runs it as the space user on a container's first start only. It writes
+  `/var/lib/clor/cli-chosen` before the update, so restarting a space never changes its Clor
+  release. When a node mounts a read-only cache at `/var/cache/clor` (laid out as
+  `cli/<version>/clor-linux-<arch>`) and the script's `LATEST_VERSION` pin is
+  present there, the entrypoint first copies that binary over
+  `~/.local/bin/clor` after checking that it reports the pin, so the installer
+  finds the release current and downloads nothing. A missing or behind cache is
+  normal and falls back to the installer's own download.
   The entrypoint never writes to the cache.
 - Remote assets fetched by URL are pinned by checksum, either through
   `installers/verified-github-asset` or an explicit `sha256sum --check`.

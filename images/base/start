@@ -1,9 +1,10 @@
 #!/bin/bash
 # The image entrypoint. With arguments, a dev-container passthrough: mark
 # the container ready and run the command as the space user. With none,
-# the managed path: best-effort Clor self-update, seeded from the optional
-# node cache when it holds the pinned release, then hand the container to
-# the space daemon, which is the init and supervisor of everything else.
+# the managed path: on the container's first start only, a best-effort Clor
+# self-update, seeded from the optional node cache when it holds the pinned
+# release. Every start then hands the container to the space daemon, which is
+# the init and supervisor of everything else.
 set -o errexit
 set -o nounset
 set -o pipefail
@@ -19,6 +20,9 @@ SPACE_PATH="${SPACE_PATH}:${PATH}"
 # Optional read-only node cache of Clor releases, laid out as
 # cli/<version>/clor-linux-<arch>. Old daemons do not mount it.
 NODE_CACHE_DIRECTORY="${CLOR_NODE_CACHE_DIRECTORY:-/var/cache/clor}"
+# Records that the first start settles this space's Clor release. It lives in the
+# container's writable layer, so it survives restarts and goes with the space.
+CLOR_CHOSEN_FILE="/var/lib/clor/cli-chosen"
 
 install --directory \
     --owner="${SPACE_USER}" \
@@ -127,8 +131,17 @@ install_cached_clor() {
     return 0
 }
 
+# Restarting a space keeps the Clor release it was created with. Recording the
+# choice before the update means that an interrupted or failed update also
+# counts, so no later start can change the release. Stop when it cannot be
+# recorded: the space has not run yet, and a later start would still update it.
 # A transient update failure must not hide the baked Clor release.
-if ! INSTALLER_SCRIPT="$(curl --fail --silent --show-error --location https://clor.com/install.sh)"; then
+if [[ -e "${CLOR_CHOSEN_FILE}" ]]; then
+    :
+elif ! mkdir --parents "${CLOR_CHOSEN_FILE%/*}" || ! : >"${CLOR_CHOSEN_FILE}"; then
+    printf 'start: could not record the Clor release choice.\n' >&2
+    exit 1
+elif ! INSTALLER_SCRIPT="$(curl --fail --silent --show-error --location https://clor.com/install.sh)"; then
     printf 'start: Clor update failed, using existing version.\n' >&2
 else
     PINNED_VERSION="$(installer_pinned_version "${INSTALLER_SCRIPT}")"

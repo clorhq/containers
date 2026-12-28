@@ -9,6 +9,15 @@ set -o pipefail
 # START_TEST_PIN is set, the script carries that LATEST_VERSION pin and
 # records in ${HOME}/installer.log whether it ran and whether it would have
 # downloaded (the installed binary is not at the pin), as install.sh does.
+# START_TEST_CURL_LOG records each request and whether the release choice was
+# already on disk, which is what an interruption at this point would leave.
+if [[ -n "${START_TEST_CURL_LOG:-}" ]]; then
+    if [[ -e /var/lib/clor/cli-chosen ]]; then
+        printf 'request after choice\n' >>"${START_TEST_CURL_LOG}"
+    else
+        printf 'request before choice\n' >>"${START_TEST_CURL_LOG}"
+    fi
+fi
 if [[ "${START_TEST_CURL_STATUS:-0}" != "0" ]]; then
     exit "${START_TEST_CURL_STATUS}"
 fi

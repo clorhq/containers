@@ -8,8 +8,10 @@ TEST_ROOT="/tmp/clor-start-tests"
 STUBS_DIRECTORY="/usr/local/lib/clor/tests/bin"
 SYSTEM_PATH="/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin"
 READY_FILE="/run/clor/ready"
+CLOR_CHOSEN_FILE="/var/lib/clor/cli-chosen"
 PIN="v1.9.225"
 OLD_VERSION="v1.9.200"
+NEWER_PIN="v1.9.230"
 SPACE_TEST_HOME="${TEST_ROOT}/home"
 CACHE_TEST_DIRECTORY="${TEST_ROOT}/cache"
 
@@ -20,7 +22,7 @@ fail() {
 
 reset_state() {
     rm --recursive --force "${TEST_ROOT}"
-    rm --force "${READY_FILE}"
+    rm --force "${READY_FILE}" "${CLOR_CHOSEN_FILE}"
     mkdir --parents "${TEST_ROOT}"
     : >"${TEST_ROOT}/clor.log"
 }
@@ -65,6 +67,8 @@ run_cache_start() {
         PATH="${STUBS_DIRECTORY}:${SYSTEM_PATH}" \
         HOME=/root \
         START_TEST_PIN="${PIN}" \
+        START_TEST_CURL_STATUS="${START_TEST_CURL_STATUS:-0}" \
+        START_TEST_CURL_LOG="${TEST_ROOT}/curl.log" \
         START_TEST_UNAME_MACHINE="${machine}" \
         BOOTSTRAP_TEST_CLOR_LOG="${TEST_ROOT}/clor.log" \
         CLOR_SPACE_PATH_PREFIX="${STUBS_DIRECTORY}" \
@@ -147,6 +151,54 @@ for MACHINE_CASE in x86_64:amd64 aarch64:arm64 arm64:arm64; do
         fail 'cache hit blocked the space daemon'
 done
 
+# Start again as a restart would, with a newer release available from both the
+# cache and the installer, and require the installed release to stay.
+require_restart_keeps() {
+    local expected_version="$1"
+
+    write_clor_binary "${CACHE_TEST_DIRECTORY}/cli/${NEWER_PIN}/clor-linux-amd64" "${NEWER_PIN}"
+    chmod --recursive a=rX "${CACHE_TEST_DIRECTORY}"
+    rm --force "${SPACE_TEST_HOME}/installer.log" "${TEST_ROOT}/clor.log" "${TEST_ROOT}/curl.log"
+    PIN="${NEWER_PIN}" run_cache_start x86_64
+    [[ "$(installed_version)" == "clor version ${expected_version}" ]] ||
+        fail 'restart changed the installed release'
+    [[ ! -e "${TEST_ROOT}/curl.log" ]] || fail 'restart contacted the release server'
+    [[ ! -e "${SPACE_TEST_HOME}/installer.log" ]] || fail 'restart ran the installer'
+    [[ ! -s "${TEST_ROOT}/stderr.log" ]] || fail 'restart printed to stderr'
+    grep --fixed-strings --quiet 'space daemon' "${TEST_ROOT}/clor.log" ||
+        fail 'restart did not exec the space daemon'
+}
+
+# A release installed by the first start survives a restart. The choice is on
+# disk before the first request, so an interrupted first start counts too.
+prepare_cache_state "${OLD_VERSION}" amd64 "${PIN}"
+run_cache_start x86_64
+[[ "$(<"${TEST_ROOT}/curl.log")" == 'request after choice' ]] ||
+    fail 'first start did not record its choice before one request'
+require_restart_keeps "${PIN}"
+
+# So does the baked release after a failed first update.
+prepare_cache_state "${OLD_VERSION}" amd64 ""
+START_TEST_CURL_STATUS=7 run_cache_start x86_64
+require_restart_keeps "${OLD_VERSION}"
+
+# Without a record of the choice the space does not start, so it never runs a
+# release that a later start would replace. The dangling link makes the write
+# fail even for root.
+prepare_cache_state "${OLD_VERSION}" amd64 "${PIN}"
+mkdir --parents "${CLOR_CHOSEN_FILE%/*}"
+ln --symbolic "${TEST_ROOT}/missing/file" "${CLOR_CHOSEN_FILE}"
+if run_cache_start x86_64; then
+    fail 'unrecorded choice started the space'
+fi
+[[ "$(installed_version)" == "clor version ${OLD_VERSION}" ]] ||
+    fail 'unrecorded choice changed the installed release'
+[[ ! -e "${TEST_ROOT}/curl.log" ]] || fail 'unrecorded choice contacted the release server'
+grep --fixed-strings --quiet 'could not record' "${TEST_ROOT}/stderr.log" ||
+    fail 'unrecorded choice was not reported'
+! grep --fixed-strings --quiet 'space daemon' "${TEST_ROOT}/clor.log" ||
+    fail 'unrecorded choice reached the space daemon'
+
 # A missing cache directory is today's behavior: silent, and the installer
 # downloads.
 prepare_cache_state "${OLD_VERSION}" amd64 ""
@@ -217,5 +269,5 @@ grep --fixed-strings --quiet 'space daemon' "${TEST_ROOT}/clor.log" ||
     fail 'the cache directory was modified'
 
 rm --recursive --force "${TEST_ROOT}"
-rm --force "${READY_FILE}"
+rm --force "${READY_FILE}" "${CLOR_CHOSEN_FILE}"
 printf 'start test: ok\n'
