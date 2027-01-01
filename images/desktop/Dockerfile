@@ -1,31 +1,42 @@
 ARG BASE_IMAGE="software-development-base:latest"
 
-FROM ${BASE_IMAGE} AS desktop
-
+# Extract just the four dock icons. The full Papirus theme is about 200 MiB.
+FROM ${BASE_IMAGE} AS icons
 USER root
+RUN apt-get update && cd /tmp && apt-get download papirus-icon-theme \
+  && dpkg-deb --extract papirus-icon-theme_*.deb /tmp/theme \
+  && mkdir /icons && cd /tmp/theme/usr/share/icons/Papirus/64x64/apps \
+  && cp --dereference chromium.svg firefox.svg utilities-terminal.svg system-file-manager.svg /icons/ \
+  && cp /tmp/theme/usr/share/doc/papirus-icon-theme/copyright /icons/Papirus-copyright
 
-# Add a lightweight Linux desktop, a loopback-only VNC server, and noVNC's
-# browser client and WebSocket proxy.
-RUN apt-get update && apt-get install --yes \
+FROM ${BASE_IMAGE} AS desktop
+USER root
+RUN apt-get update && apt-get install --yes --no-install-recommends \
+  adwaita-icon-theme \
   arc-theme \
+  awesome \
   dbus-x11 \
+  fonts-inter \
   fonts-jetbrains-mono \
-  librsvg2-bin \
+  librsvg2-common \
+  lxterminal \
+  pcmanfm \
+  rofi \
   tigervnc-standalone-server \
   tigervnc-tools \
   websockify \
-  xfce4 \
-  xfce4-terminal \
+  x11-utils \
+  x11-xserver-utils \
+  xauth \
+  xdg-utils \
+  xsettingsd \
+  && rm /usr/share/applications/pcmanfm-desktop-pref.desktop \
   && rm --recursive --force /var/lib/apt/lists/*
 
-# The base image installs no Chromium from apt, so no package supplies a
-# desktop entry for the XFCE menu. Ship one, pointed at the container-safe
-# wrapper rather than at a bare binary: a desktop entry bypasses PATH, and the
-# wrapper is what supplies --no-sandbox and resolves Playwright's build.
-COPY --chmod=0644 images/desktop/applications/chromium.desktop \
-  /usr/share/applications/chromium.desktop
-RUN grep --fixed-strings --line-regexp \
-    'Exec=/usr/local/bin/chromium %U' /usr/share/applications/chromium.desktop \
+# Reuse both Playwright browsers from Base. Chromium needs Base's wrapper.
+COPY --chmod=0644 images/desktop/applications/ /usr/share/applications/
+RUN ln --symbolic /home/user/.cache/ms-playwright/firefox-*/firefox/firefox /usr/local/bin/firefox \
+  && test -x /usr/local/bin/firefox \
   && test -x /usr/local/bin/chromium \
   && test -x /usr/local/lib/clor/chromium
 
@@ -58,30 +69,19 @@ RUN --mount=type=bind,source=images/desktop/novnc,target=/novnc \
 COPY images/desktop/index.html /usr/share/novnc/index.html
 COPY --chmod=0755 images/desktop/bin/websockify /usr/local/bin/websockify
 
-COPY images/desktop/wallpaper.svg /usr/share/backgrounds/clor/clor-dark.svg
-COPY --chown=user:user images/desktop/config/ /home/user/.config/
-
+COPY --from=icons /icons/ /usr/share/clor/desktop/
 ARG CLOR_LOGO_URL="https://clor.com/static/clor-logo-inverse.png"
 ARG CLOR_LOGO_SHA256="2b4caae93d7f6eb9fddaef1376b54e6e299cf3f797d2803d8d7840314825f373"
-# ImageMagick uses single-dash options; render once so XFCE only loads PNGs.
-# Its SVG delegate is rsvg-convert, which the base image's recommends-free
-# ImageMagick install leaves out, hence librsvg2-bin above.
-RUN curl --fail --silent --show-error --location \
-    --output /usr/share/backgrounds/clor/clor-logo-inverse.png \
-    "${CLOR_LOGO_URL}" \
-  && logo_checksum="$(sha256sum /usr/share/backgrounds/clor/clor-logo-inverse.png)" \
-  && test "${logo_checksum%% *}" = "${CLOR_LOGO_SHA256}" \
-  && convert -background none \
-    /usr/share/backgrounds/clor/clor-dark.svg \
-    /tmp/clor-dark-base.png \
-  && convert /usr/share/backgrounds/clor/clor-logo-inverse.png \
-    -fuzz 6% -transparent black -resize 400x400 /tmp/clor-logo.png \
-  && convert /tmp/clor-dark-base.png /tmp/clor-logo.png \
-    -gravity center -compose over -composite \
-    /usr/share/backgrounds/clor/clor-dark.png \
-  && test "$(identify -format '%wx%h' /usr/share/backgrounds/clor/clor-dark.png)" = \
-    "1920x1080" \
-  && rm --force /tmp/clor-dark-base.png /tmp/clor-logo.png
+# Use the same mark for the app menu and the center of the wireframe sun.
+RUN --mount=type=bind,source=images/desktop/wireframe.png,target=/tmp/wireframe.png \
+  cd /usr/share/clor/desktop \
+  && curl --fail --silent --show-error --location --output /tmp/logo.png "${CLOR_LOGO_URL}" \
+  && echo "${CLOR_LOGO_SHA256}  /tmp/logo.png" | sha256sum --check \
+  && convert /tmp/logo.png -fuzz 6% -transparent black -trim +repage \
+    -fill '#83ffab' -colorize 55% -resize 192x192 logo.png \
+  && convert /tmp/wireframe.png logo.png -geometry +974+205 -compose over -composite wallpaper.png \
+  && rm /tmp/logo.png
+COPY --chown=user:user images/desktop/config/ /home/user/.config/
 
 # Every tab inherits the image environment from the space daemon, so X
 # applications launched from terminals target the TigerVNC desktop.
@@ -96,7 +96,11 @@ FROM desktop AS test
 COPY --chmod=0755 images/desktop/tests /usr/local/lib/clor/desktop-tests
 RUN test "${DISPLAY}" = :1 \
   && grep --fixed-strings --line-regexp \
-    'Exec=/usr/local/bin/chromium %U' /usr/share/applications/chromium.desktop \
+    'Exec=/usr/local/bin/chromium --no-first-run --no-default-browser-check %U' /usr/share/applications/chromium.desktop \
+  && grep --fixed-strings --line-regexp 'Exec=/usr/local/bin/firefox %U' /usr/share/applications/firefox.desktop \
+  && test "$(gosu user sh -c 'command -v firefox')" = /usr/local/bin/firefox \
+  && test "$(gosu user sh -c 'command -v chromium')" = /usr/local/bin/chromium \
+  && awesome --check --config /home/user/.config/awesome/rc.lua \
   && test "$(command -v websockify)" = /usr/local/bin/websockify \
   && test "$(gosu user sh -c 'command -v websockify')" = /usr/local/bin/websockify \
   && websockify --help >/dev/null \
@@ -115,6 +119,7 @@ RUN test "${DISPLAY}" = :1 \
   && shfmt -d -i 4 -ci \
     /usr/local/bin/desktop-vnc \
     /usr/local/bin/desktop-web \
+    /usr/local/lib/clor/desktop-xstartup \
     /usr/local/lib/clor/desktop-tests/runtime
 
 FROM desktop AS production

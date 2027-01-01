@@ -12,7 +12,7 @@ export default class DesktopScale {
     }
 
     // Serialize requests, then recheck the latest viewport. Never enlarge the
-    // framebuffer if XFCE couldn't scale the applications to match.
+    // framebuffer if the desktop couldn't scale the applications to match.
     ready(width, height, enabled) {
         // Chromium can miss resolution media query events when a resize
         // coincides with a monitor change. Only compare DPR, never read layout.

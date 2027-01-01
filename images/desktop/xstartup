@@ -1,5 +1,9 @@
 #!/bin/bash
-unset SESSION_MANAGER
-unset DBUS_SESSION_BUS_ADDRESS
-exec dbus-launch --exit-with-session startxfce4
+set -o errexit
+set -o nounset
+set -o pipefail
 
+unset SESSION_MANAGER DBUS_SESSION_BUS_ADDRESS
+cp "${HOME}/.config/awesome/xsettings" "${HOME}/.xsettingsd"
+xsettingsd &
+exec dbus-launch --exit-with-session awesome

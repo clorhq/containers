@@ -3,11 +3,12 @@
 
 import fcntl
 import os
+from pathlib import Path
 import re
 import subprocess
 import sys
 
-# Only the two Desktop launchers get the XFCE endpoint. Preserve Debian's
+# Only the two Desktop launchers get the scale endpoint. Preserve Debian's
 # command line (including auth and TLS options) for every other invocation.
 if (len(sys.argv) != 5 or sys.argv[1:3] != ["--web", "/usr/share/novnc"]
         or sys.argv[4] != "127.0.0.1:5900"):
@@ -23,12 +24,22 @@ def set_scale(percent):
     # and port 6080, which share one X display and one settings daemon.
     with open(os.path.expanduser("~/.desktop-scale.lock"), "a") as lock:
         fcntl.flock(lock, fcntl.LOCK_EX)
-        for key, value in (("/Gdk/WindowScalingFactor", scale), ("/Xft/DPI", dpi)):
-            subprocess.run(
-                ["/usr/bin/xfconf-query", "--channel", "xsettings", "--property", key,
-                 "--create", "--type", "int", "--set", str(value)],
-                env=dict(os.environ, DISPLAY=":1"), timeout=2, check=True,
-            )
+        # XSETTINGS expresses DPI in 1024ths. GTK multiplies it by the
+        # integer scale. Awesome uses the full ratio for its own widgets.
+        defaults = Path.home() / ".config/awesome/xsettings"
+        settings = Path.home() / ".xsettingsd"
+        settings.write_text(defaults.read_text() +
+                            f"Gdk/WindowScalingFactor {scale}\n"
+                            f"Gdk/UnscaledDPI {dpi * 1024}\nXft/DPI {dpi * 1024}\n")
+        subprocess.run(
+            ["/usr/bin/pkill", "--signal", "HUP", "--uid", str(os.getuid()),
+             "--exact", "xsettingsd"], timeout=2, check=True,
+        )
+        subprocess.run(
+            ["/usr/bin/xprop", "-root", "-f", "CLOR_SCALE", "32c",
+             "-set", "CLOR_SCALE", str(percent)],
+            env=dict(os.environ, DISPLAY=":1"), timeout=2, check=True,
+        )
 
 
 class DesktopHandler(ProxyRequestHandler):

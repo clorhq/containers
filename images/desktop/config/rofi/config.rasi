@@ -1,0 +1,31 @@
+configuration {
+    show-icons: true;
+    display-drun: "Apps";
+    drun-display-format: "{name}";
+    terminal: "lxterminal";
+}
+* {
+    background-color: transparent;
+    text-color: #efeff4;
+    border-color: #30343b;
+    spacing: 0;
+}
+window {
+    background-color: #121317;
+    width: 29em;
+    border: 1px;
+    border-radius: 0.8em;
+    padding: 0.7em;
+}
+mainbox { children: [inputbar, listview]; }
+inputbar { children: [prompt, entry]; padding: 0.65em; spacing: 1em; }
+prompt { text-color: #8efaa9; }
+entry { placeholder: "Search applications"; }
+listview { lines: 6; scrollbar: false; border: 1px 0 0; padding: 0.5em 0 0; }
+element { padding: 0.5em; spacing: 0.8em; border-radius: 0.4em; }
+element-icon { size: 1.6em; }
+element-text { vertical-align: 0.5; }
+element selected.normal { background-color: #24402e; }
+element-text selected.normal { text-color: #8efaa9; }
+element normal.normal, element alternate.normal { background-color: transparent; text-color: #efeff4; }
+element-text, element-icon { background-color: inherit; text-color: inherit; }

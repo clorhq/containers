@@ -1,0 +1,9 @@
+Net/ThemeName "Arc-Dark"
+Net/IconThemeName "Adwaita"
+Gtk/FontName "Inter 10"
+Gtk/MonospaceFontName "JetBrains Mono 11"
+Gtk/EnableAnimations 0
+Xft/Antialias 1
+Xft/Hinting 1
+Xft/HintStyle "hintslight"
+Xft/RGBA "none"

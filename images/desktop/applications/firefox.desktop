@@ -1,0 +1,11 @@
+[Desktop Entry]
+Version=1.0
+Type=Application
+Name=Firefox
+GenericName=Web Browser
+Categories=Network;WebBrowser;
+Icon=/usr/share/clor/desktop/firefox.svg
+Terminal=false
+StartupWMClass=firefox-default
+MimeType=text/html;text/xml;application/xhtml+xml;x-scheme-handler/http;x-scheme-handler/https;
+Exec=/usr/local/bin/firefox %U

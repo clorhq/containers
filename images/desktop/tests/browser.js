@@ -4,8 +4,12 @@ const assert = require("node:assert/strict");
 const { execFileSync } = require("node:child_process");
 const { chromium, expect } = require("/home/user/.npm-global/lib/node_modules/@playwright/test");
 
-function setting(path) {
-    return Number(execFileSync("xfconf-query", ["-c", "xsettings", "-p", path]));
+function xsettings() {
+    return execFileSync("dump_xsettings", { encoding: "utf8" });
+}
+
+function windows() {
+    return execFileSync("xwininfo", ["-root", "-tree"], { encoding: "utf8" });
 }
 
 async function verify(browser) {
@@ -48,8 +52,13 @@ async function verify(browser) {
         }, [width, height]);
         await expect.poll(() => execFileSync("xrandr", ["--current"], { encoding: "utf8" }))
             .toContain(`current ${width} x ${height},`);
-        assert.equal(setting("/Gdk/WindowScalingFactor"), scale);
-        assert.equal(setting("/Xft/DPI"), dpi);
+        await expect.poll(xsettings).toContain(`Gdk/WindowScalingFactor ${scale}\n`);
+        await expect.poll(xsettings).toContain(`Xft/DPI ${dpi * 1024}\n`);
+        const ratio = Math.round(100 * width / page.viewportSize().width) / 100;
+        const px = n => Math.round(n * ratio);
+        await expect.poll(windows).toContain(`${width}x${px(40)}+0+0`);
+        await expect.poll(windows).toContain(
+            `${px(268)}x${px(78)}+${Math.floor((width - px(268)) / 2)}+${height - px(102)}`);
     }
     await checkDisplay(1920, 1280, 2, 96);
     await page.locator("#noVNC_container canvas").click({ position: { x: 850, y: 550 } });
@@ -105,6 +114,20 @@ async function verify(browser) {
     await control("hidpi").evaluate(input => input.click());
     await page.setViewportSize({ width: 840, height: 560 });
     await checkDisplay(840, 560, 1, 96);
+    // Click through the viewer, including minimize and restore on the panel.
+    const canvas = page.locator("#noVNC_container canvas");
+    const click = (x, y) => canvas.click({ position: { x, y } });
+    await click(451, 497);
+    await expect.poll(windows).toContain('"lxterminal" "Lxterminal"');
+    const active = () => execFileSync("xprop", ["-root", "_NET_ACTIVE_WINDOW"], { encoding: "utf8" });
+    await expect.poll(active).toMatch(/0x[1-9a-f]/);
+    const terminal = active();
+    await click(330, 20);
+    await expect.poll(active).not.toEqual(terminal);
+    await click(330, 20);
+    await expect.poll(active).toEqual(terminal);
+    await page.keyboard.press("Alt+F4");
+    await expect.poll(windows).not.toContain('"lxterminal" "Lxterminal"');
     assert.deepEqual(errors, []);
 }
 
