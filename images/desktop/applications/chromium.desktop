@@ -10,4 +10,4 @@ Terminal=false
 StartupNotify=true
 StartupWMClass=Chromium-browser
 MimeType=text/html;text/xml;application/xhtml+xml;x-scheme-handler/http;x-scheme-handler/https;
-Exec=/usr/local/bin/chromium --no-first-run --no-default-browser-check %U
+Exec=/usr/local/bin/chromium --no-first-run --no-default-browser-check --disable-infobars %U

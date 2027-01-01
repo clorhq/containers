@@ -96,7 +96,9 @@ FROM desktop AS test
 COPY --chmod=0755 images/desktop/tests /usr/local/lib/clor/desktop-tests
 RUN test "${DISPLAY}" = :1 \
   && grep --fixed-strings --line-regexp \
-    'Exec=/usr/local/bin/chromium --no-first-run --no-default-browser-check %U' /usr/share/applications/chromium.desktop \
+    'Exec=/usr/local/bin/chromium --no-first-run --no-default-browser-check --disable-infobars %U' /usr/share/applications/chromium.desktop \
+  && grep --fixed-strings '"chromium --no-first-run --no-default-browser-check --disable-infobars"' \
+    /home/user/.config/awesome/rc.lua \
   && grep --fixed-strings --line-regexp 'Exec=/usr/local/bin/firefox %U' /usr/share/applications/firefox.desktop \
   && test "$(gosu user sh -c 'command -v firefox')" = /usr/local/bin/firefox \
   && test "$(gosu user sh -c 'command -v chromium')" = /usr/local/bin/chromium \

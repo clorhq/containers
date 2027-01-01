@@ -42,7 +42,7 @@ local function icon(name, size)
 end
 
 local apps = {
-    {"Chromium", "chromium.svg", "chromium --no-first-run --no-default-browser-check"},
+    {"Chromium", "chromium.svg", "chromium --no-first-run --no-default-browser-check --disable-infobars"},
     {"Firefox", "firefox.svg", "firefox"},
     {"Terminal", "utilities-terminal.svg", "lxterminal"},
     {"Files", "system-file-manager.svg", "pcmanfm"},
