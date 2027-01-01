@@ -74,4 +74,16 @@ jobs:
           fi
 
           shellcheck "${BASH_FILES[@]}"
-          shfmt -d -i 4 -ci "${BASH_FILES[@]}"
+          # Match the formatter settings used by the Desktop image tests.
+          for FILE in "${BASH_FILES[@]}"; do
+            case "${FILE}" in
+              images/desktop/apps/*.sh | images/desktop/bin/desktop-app | \
+              images/desktop/bin/desktop_app.sh | images/desktop/tests/apps | \
+              images/desktop/tests/sample.sh)
+                shfmt -d -i 2 -bn -ci -sr "${FILE}"
+                ;;
+              *)
+                shfmt -d -i 4 -ci "${FILE}"
+                ;;
+            esac
+          done
