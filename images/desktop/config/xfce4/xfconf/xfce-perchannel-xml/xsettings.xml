@@ -24,6 +24,6 @@
     <property name="Antialias" type="int" value="1"/>
     <property name="HintStyle" type="string" value="hintslight"/>
     <property name="Hinting" type="int" value="1"/>
-    <property name="RGBA" type="string" value="rgb"/>
+    <property name="RGBA" type="string" value="none"/>
   </property>
 </channel>

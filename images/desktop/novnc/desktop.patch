@@ -1,0 +1,223 @@
+--- a/app/ui.js
++++ b/app/ui.js
+@@ -180,4 +180,6 @@
+         UI.initSetting('view_clip', false);
+         UI.initSetting('resize', 'off');
++        UI.initSetting('hidpi', true);
++        UI.initSetting('encoding', 'auto');
+         UI.initSetting('quality', 6);
+         UI.initSetting('compression', 2);
+@@ -361,4 +363,8 @@
+         UI.addSettingChangeHandler('resize', UI.applyResizeMode);
+         UI.addSettingChangeHandler('resize', UI.updateViewClip);
++        UI.addSettingChangeHandler('hidpi');
++        UI.addSettingChangeHandler('hidpi', UI.applyResizeMode);
++        UI.addSettingChangeHandler('encoding');
++        UI.addSettingChangeHandler('encoding', UI.updateEncoding);
+         UI.addSettingChangeHandler('quality');
+         UI.addSettingChangeHandler('quality', UI.updateQuality);
+@@ -884,4 +890,7 @@
+         UI.updateSetting('view_clip');
+         UI.updateSetting('resize');
++        UI.updateSetting('hidpi');
++        UI.updateSetting('encoding');
++        UI.updateEncoding();
+         UI.updateSetting('quality');
+         UI.updateSetting('compression');
+@@ -1097,6 +1106,6 @@
+         UI.rfb.addEventListener("desktopname", UI.updateDesktopName);
+         UI.rfb.clipViewport = UI.getSetting('view_clip');
+-        UI.rfb.scaleViewport = UI.getSetting('resize') === 'scale';
+-        UI.rfb.resizeSession = UI.getSetting('resize') === 'remote';
++        UI.applyResizeMode();
++        UI.updateEncoding();
+         UI.rfb.qualityLevel = parseInt(UI.getSetting('quality'));
+         UI.rfb.compressionLevel = parseInt(UI.getSetting('compression'));
+@@ -1372,4 +1381,5 @@
+         if (!UI.rfb) return;
+
++        UI.rfb.hiDPI = UI.getSetting('hidpi');
+         UI.rfb.scaleViewport = UI.getSetting('resize') === 'scale';
+         UI.rfb.resizeSession = UI.getSetting('resize') === 'remote';
+@@ -1466,4 +1476,11 @@
+  *    QUALITY
+  * ------v------*/
++
++    updateEncoding() {
++        const mode = UI.getSetting('encoding');
++        if (mode === 'lossless') UI.disableSetting('quality');
++        else UI.enableSetting('quality');
++        if (UI.rfb) UI.rfb.encodingMode = mode;
++    },
+
+     updateQuality() {
+--- a/vnc.html
++++ b/vnc.html
+@@ -238,8 +238,19 @@
+                     <li><hr></li>
+                     <li>
++                        <label><input id="noVNC_setting_hidpi" type="checkbox"> HiDPI (remote resizing)</label>
++                    </li>
++                    <li>
+                         <div class="noVNC_expander">Advanced</div>
+                         <div><ul>
+                             <li>
+-                                <label for="noVNC_setting_quality">Quality:</label>
++                                <label for="noVNC_setting_encoding">Image encoding:</label>
++                                <select id="noVNC_setting_encoding">
++                                    <option value="auto">Automatic</option>
++                                    <option value="lossless">Lossless (no JPEG)</option>
++                                    <option value="jpeg">Allow JPEG</option>
++                                </select>
++                            </li>
++                            <li>
++                                <label for="noVNC_setting_quality">JPEG quality:</label>
+                                 <input id="noVNC_setting_quality" type="range" min="0" max="9" value="6">
+                             </li>
+--- a/core/decoders/tight.js
++++ b/core/decoders/tight.js
+@@ -89,4 +89,5 @@
+         }
+
++        this.onImage?.(width * height, data.length, true);
+         display.imageRect(x, y, width, height, "image/jpeg", data);
+
+@@ -161,4 +162,5 @@
+             }
+
++            this.onImage?.(width * height, data.length, false);
+             this._zlibs[streamId].setInput(data);
+             data = this._zlibs[streamId].inflate(uncompressedSize);
+--- a/core/rfb.js
++++ b/core/rfb.js
+@@ -16,4 +16,5 @@
+ import EventTargetMixin from './util/eventtarget.js';
+ import Display from "./display.js";
++import DesktopScale from "../desktop-scale.js";
+ import Inflator from "./inflator.js";
+ import Deflator from "./deflator.js";
+@@ -299,4 +300,7 @@
+         this._scaleViewport = false;
+         this._resizeSession = false;
++        this._desktopScale = new DesktopScale(() => this._requestRemoteResize());
++        this._encodingMode = 'jpeg';
++        this._decoders[encodings.encodingTight].onImage = this._trackImage.bind(this);
+
+         this._showDotCursor = false;
+@@ -311,4 +315,5 @@
+     set viewOnly(viewOnly) {
+         this._viewOnly = viewOnly;
++        if (!viewOnly && this._resizeSession) this._requestRemoteResize();
+
+         if (this._rfbConnectionState === "connecting" ||
+@@ -373,4 +378,33 @@
+     get background() { return this._screen.style.background; }
+     set background(cssValue) { this._screen.style.background = cssValue; }
++
++    set encodingMode(mode) {
++        if (mode === this._encodingMode) return;
++        clearTimeout(this._jpegTimer);
++        this._jpegTimer = null;
++        this._encodingMode = mode;
++        if (this._rfbConnectionState !== 'connected') return;
++        this._sendEncodings();
++        // Clear existing JPEG artifacts only on an explicit lossless request.
++        // A full refresh after every pause can cost several MiB on HiDPI.
++        if (mode === 'lossless') {
++            RFB.messages.fbUpdateRequest(this._sock, false, 0, 0, this._fbWidth, this._fbHeight);
++        }
++    }
++
++    // Text compresses well with Tight. For dense images, allow JPEG until
++    // large image updates stop for a second. Ignore small icons and cursors.
++    _trackImage(pixels, bytes, jpeg) {
++        if (this._encodingMode !== 'auto' || pixels < 16384 ||
++            this._rfbConnectionState !== 'connected') return;
++        if (!jpeg && bytes < pixels / 2) return;
++        const switching = !this._jpegTimer;
++        clearTimeout(this._jpegTimer);
++        this._jpegTimer = setTimeout(() => {
++            this._jpegTimer = null;
++            this._sendEncodings();
++        }, 1000);
++        if (switching) this._sendEncodings();
++    }
+
+     get qualityLevel() {
+@@ -621,4 +655,6 @@
+         this._canvas.removeEventListener("touchstart", this._eventHandlers.focusCanvas);
+         this._resizeObserver.disconnect();
++        this._desktopScale.disconnect();
++        clearTimeout(this._jpegTimer);
+         this._keyboard.ungrab();
+         this._gestures.detach();
+@@ -759,4 +795,6 @@
+             // the size of the container.
+             const size = this._screenSize();
++            size.w = Math.floor(size.w * this._remoteRatio());
++            size.h = Math.floor(size.h * this._remoteRatio());
+             this._display.viewportChangeSize(size.w, size.h);
+             this._fixScrollbars();
+@@ -776,5 +814,5 @@
+     _updateScale() {
+         if (!this._scaleViewport) {
+-            this._display.scale = 1.0;
++            this._display.scale = 1 / this._remoteRatio();
+         } else {
+             const size = this._screenSize();
+@@ -813,4 +851,12 @@
+         const size = this._screenSize();
+
++        if (size.w < 32 || size.h < 32) return;
++        if (this.hiDPI !== undefined &&
++            !this._desktopScale.ready(size.w, size.h, this.hiDPI)) return;
++        this._updateScale();
++        this._updateClip();
++        size.w = Math.floor(size.w * this._remoteRatio());
++        size.h = Math.floor(size.h * this._remoteRatio());
++
+         // Do we actually change anything?
+         if (size.w === this._fbWidth && size.h === this._fbHeight) {
+@@ -826,4 +872,10 @@
+         Log.Debug('Requested new desktop size: ' +
+                    size.w + 'x' + size.h);
++    }
++
++    // Turning remote resize off freezes the current physical resolution.
++    // Keep the matching scale and input coordinates until the next resize.
++    _remoteRatio() {
++        return this._scaleViewport ? 1 : this._desktopScale.ratio;
+     }
+
+@@ -2229,9 +2281,11 @@
+         const encs = [];
+
++        const allowJPEG = this._encodingMode === 'jpeg' || this._jpegTimer;
++
+         // In preference order
+         encs.push(encodings.encodingCopyRect);
+         // Only supported with full depth support
+         if (this._fbDepth == 24) {
+-            if (supportsWebCodecsH264Decode) {
++            if (this._encodingMode === 'jpeg' && supportsWebCodecsH264Decode) {
+                 encs.push(encodings.encodingH264);
+             }
+@@ -2239,5 +2293,7 @@
+             encs.push(encodings.encodingTightPNG);
+             encs.push(encodings.encodingZRLE);
+-            encs.push(encodings.encodingJPEG);
++            if (allowJPEG) {
++                encs.push(encodings.encodingJPEG);
++            }
+             encs.push(encodings.encodingHextile);
+             encs.push(encodings.encodingRRE);
+@@ -2247,6 +2303,8 @@
+
+         // Psuedo-encoding settings
+-        encs.push(encodings.pseudoEncodingQualityLevel0 + this._qualityLevel);
++        if (allowJPEG) {
++            encs.push(encodings.pseudoEncodingQualityLevel0 + this._qualityLevel);
++        }
+         encs.push(encodings.pseudoEncodingCompressLevel0 + this._compressionLevel);
+
+         encs.push(encodings.pseudoEncodingDesktopSize);

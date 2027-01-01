@@ -11,7 +11,6 @@ RUN apt-get update && apt-get install --yes \
   dbus-x11 \
   fonts-jetbrains-mono \
   librsvg2-bin \
-  novnc \
   tigervnc-standalone-server \
   tigervnc-tools \
   websockify \
@@ -35,7 +34,30 @@ COPY --chmod=0755 images/desktop/bin/desktop-web /usr/local/bin/desktop-web
 COPY --chmod=0644 images/desktop/services/desktop-vnc.toml /etc/clor/services/desktop-vnc.toml
 COPY --chmod=0644 images/desktop/services/desktop-web.toml /etc/clor/services/desktop-web.toml
 COPY --chmod=0755 images/desktop/xstartup /usr/local/lib/clor/desktop-xstartup
+
+# Bookworm ships noVNC 1.3. Pin the client and fail on patch drift. Only
+# install browser assets, including their licenses, not the dev tools.
+# Version source: https://github.com/novnc/noVNC/releases/latest
+ARG NOVNC_VERSION="1.7.0"
+ARG NOVNC_SHA256="b1003a11b6e6e8d8f7f5e5586daae7f8ca651d8aee0aa155ff9ac841c48f52c6"
+RUN --mount=type=bind,source=images/desktop/novnc,target=/novnc \
+  curl --fail --silent --show-error --location \
+    "https://codeload.github.com/novnc/noVNC/tar.gz/refs/tags/v${NOVNC_VERSION}" \
+    --output /tmp/novnc.tar.gz \
+  && echo "${NOVNC_SHA256}  /tmp/novnc.tar.gz" | sha256sum --check \
+  && mkdir --parents /usr/share/novnc \
+  && cd /usr/share/novnc \
+  && tar --extract --gzip --file=/tmp/novnc.tar.gz --strip-components=1 \
+    noVNC-${NOVNC_VERSION}/app noVNC-${NOVNC_VERSION}/core noVNC-${NOVNC_VERSION}/vendor \
+    noVNC-${NOVNC_VERSION}/LICENSE.txt noVNC-${NOVNC_VERSION}/AUTHORS noVNC-${NOVNC_VERSION}/package.json \
+    noVNC-${NOVNC_VERSION}/mandatory.json noVNC-${NOVNC_VERSION}/vnc.html noVNC-${NOVNC_VERSION}/vnc_lite.html \
+  && rm /tmp/novnc.tar.gz \
+  && git apply /novnc/desktop.patch \
+  && cp /novnc/defaults.json /novnc/desktop-scale.js . \
+  && ln --symbolic vnc.html vnc_auto.html
 COPY images/desktop/index.html /usr/share/novnc/index.html
+COPY --chmod=0755 images/desktop/bin/websockify /usr/local/bin/websockify
+
 COPY images/desktop/wallpaper.svg /usr/share/backgrounds/clor/clor-dark.svg
 COPY --chown=user:user images/desktop/config/ /home/user/.config/
 
@@ -75,6 +97,11 @@ COPY --chmod=0755 images/desktop/tests /usr/local/lib/clor/desktop-tests
 RUN test "${DISPLAY}" = :1 \
   && grep --fixed-strings --line-regexp \
     'Exec=/usr/local/bin/chromium %U' /usr/share/applications/chromium.desktop \
+  && test "$(command -v websockify)" = /usr/local/bin/websockify \
+  && test "$(gosu user sh -c 'command -v websockify')" = /usr/local/bin/websockify \
+  && websockify --help >/dev/null \
+  && python3 -m py_compile /usr/local/bin/websockify \
+  && node --check /usr/local/lib/clor/desktop-tests/browser.js \
   && bash -n \
     /usr/local/bin/desktop-vnc \
     /usr/local/bin/desktop-web \

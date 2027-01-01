@@ -191,6 +191,11 @@ with socket.create_connection(("127.0.0.1", 6080), timeout=5) as connection:
     assert frame[offset : offset + payload_length].startswith(b"RFB ")
 PYTHON
 
+# Exercise the shipped noVNC client and XFCE as the desktop user.
+docker exec --interactive --user user --workdir /home/user \
+    --env HOME=/home/user --env PLAYWRIGHT_BROWSERS_PATH=/home/user/.cache/ms-playwright \
+    "${CONTAINER_NAME}" node <"${TESTS_DIRECTORY}/browser.js"
+
 # Kill VNC and let the space daemon's supervisor respawn it while
 # code-server continues to own port 6000.
 docker exec "${CONTAINER_NAME}" pkill --full 'Xtigervnc.*:1' >/dev/null

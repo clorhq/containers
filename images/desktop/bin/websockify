@@ -1,0 +1,65 @@
+#!/usr/bin/python3
+"""Keep the Desktop tab's websockify command compatible with desktop-web."""
+
+import fcntl
+import os
+import re
+import subprocess
+import sys
+
+# Only the two Desktop launchers get the XFCE endpoint. Preserve Debian's
+# command line (including auth and TLS options) for every other invocation.
+if (len(sys.argv) != 5 or sys.argv[1:3] != ["--web", "/usr/share/novnc"]
+        or sys.argv[4] != "127.0.0.1:5900"):
+    os.execv("/usr/bin/websockify", sys.argv)
+
+from websockify.websocketproxy import ProxyRequestHandler, WebSocketProxy
+
+
+def set_scale(percent):
+    scale = 2 if percent >= 175 else 1
+    dpi = round(96 * percent / (100 * scale))
+    # websockify forks per request. Serialize both settings across the tab
+    # and port 6080, which share one X display and one settings daemon.
+    with open(os.path.expanduser("~/.desktop-scale.lock"), "a") as lock:
+        fcntl.flock(lock, fcntl.LOCK_EX)
+        for key, value in (("/Gdk/WindowScalingFactor", scale), ("/Xft/DPI", dpi)):
+            subprocess.run(
+                ["/usr/bin/xfconf-query", "--channel", "xsettings", "--property", key,
+                 "--create", "--type", "int", "--set", str(value)],
+                env=dict(os.environ, DISPLAY=":1"), timeout=2, check=True,
+            )
+
+
+class DesktopHandler(ProxyRequestHandler):
+    def end_headers(self):
+        # The tab URL can outlive the installed noVNC version.
+        if self.command in ("GET", "HEAD"):
+            self.send_header("Cache-Control", "no-cache")
+        super().end_headers()
+
+    def do_POST(self):
+        if self.path != "/__clor_dpi":
+            self.send_error(404)
+            return
+        # A custom header forces cross-origin browsers to preflight. Never
+        # accept a simple form submission or parse an unbounded body.
+        percent = self.headers.get("X-Clor-Scale", "")
+        if not re.fullmatch(r"1[0-9]{2}|200", percent):
+            self.send_error(400)
+            return
+        try:
+            set_scale(int(percent))
+        except (OSError, subprocess.SubprocessError):
+            self.send_error(503)
+            return
+        self.send_response(204)
+        self.end_headers()
+
+
+host, _, port = sys.argv[3].rpartition(":")
+WebSocketProxy(
+    RequestHandlerClass=DesktopHandler, web=sys.argv[2],
+    listen_host=host.strip("[]"), listen_port=int(port),
+    target_host="127.0.0.1", target_port=5900,
+).start_server()
