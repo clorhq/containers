@@ -1,6 +1,7 @@
 "use strict";
 
 const assert = require("node:assert/strict");
+const fs = require("node:fs");
 const { execFileSync } = require("node:child_process");
 const { chromium, expect } = require("/home/user/.npm-global/lib/node_modules/@playwright/test");
 
@@ -118,16 +119,28 @@ async function verify(browser) {
     const canvas = page.locator("#noVNC_container canvas");
     const click = (x, y) => canvas.click({ position: { x, y } });
     await click(451, 497);
-    await expect.poll(windows).toContain('"lxterminal" "Lxterminal"');
+    await expect.poll(windows, { timeout: 180000 }).toContain('"ghostty" "com.mitchellh.ghostty"');
     const active = () => execFileSync("xprop", ["-root", "_NET_ACTIVE_WINDOW"], { encoding: "utf8" });
     await expect.poll(active).toMatch(/0x[1-9a-f]/);
+    // A hidden GTK window can appear before the terminal accepts input.
+    const dir = fs.mkdtempSync("/tmp/desktop-terminal-");
+    try {
+        await expect.poll(async () => {
+            await page.keyboard.type(`tput colors > ${dir}/colors`, { delay: 10 });
+            await page.keyboard.press("Enter");
+            await page.waitForTimeout(150);
+            return fs.existsSync(`${dir}/colors`) && fs.readFileSync(`${dir}/colors`, "utf8").trim();
+        }, { timeout: 10000 }).toBe("256");
+    } finally {
+        fs.rmSync(dir, { recursive: true, force: true });
+    }
     const terminal = active();
     await click(330, 20);
     await expect.poll(active).not.toEqual(terminal);
     await click(330, 20);
     await expect.poll(active).toEqual(terminal);
     await page.keyboard.press("Alt+F4");
-    await expect.poll(windows).not.toContain('"lxterminal" "Lxterminal"');
+    await expect.poll(windows).not.toContain('"ghostty" "com.mitchellh.ghostty"');
     assert.deepEqual(errors, []);
 }
 

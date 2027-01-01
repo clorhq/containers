@@ -1,0 +1,8 @@
+[Desktop Entry]
+Type=Application
+Name=Ghostty
+Comment=Install on first use in this space
+Categories=System;TerminalEmulator;
+Icon=/usr/share/clor/desktop/utilities-terminal.svg
+Terminal=false
+Exec=/usr/local/bin/desktop-app ghostty

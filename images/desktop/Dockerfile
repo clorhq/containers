@@ -1,12 +1,13 @@
 ARG BASE_IMAGE="software-development-base:latest"
 
-# Extract just the four dock icons. The full Papirus theme is about 200 MiB.
+# Extract just the dock and launcher icons. The full Papirus theme is about 200 MiB.
 FROM ${BASE_IMAGE} AS icons
 USER root
 RUN apt-get update && cd /tmp && apt-get download papirus-icon-theme \
   && dpkg-deb --extract papirus-icon-theme_*.deb /tmp/theme \
   && mkdir /icons && cd /tmp/theme/usr/share/icons/Papirus/64x64/apps \
-  && cp --dereference chromium.svg firefox.svg utilities-terminal.svg system-file-manager.svg /icons/ \
+  && cp --dereference chromium.svg firefox.svg utilities-terminal.svg system-file-manager.svg \
+    blender.svg flameshot.svg gimp.svg godot.svg inkscape.svg kdenlive.svg krita.svg /icons/ \
   && cp /tmp/theme/usr/share/doc/papirus-icon-theme/copyright /icons/Papirus-copyright
 
 FROM ${BASE_IMAGE} AS desktop
@@ -30,11 +31,22 @@ RUN apt-get update && apt-get install --yes --no-install-recommends \
   xauth \
   xdg-utils \
   xsettingsd \
+  yad \
   && rm /usr/share/applications/pcmanfm-desktop-pref.desktop \
+    /usr/share/applications/yad-icon-browser.desktop \
   && rm --recursive --force /var/lib/apt/lists/*
 
+COPY --chmod=0755 images/desktop/bin/desktop-app /usr/local/bin/
+COPY --chmod=0644 images/desktop/bin/desktop_app.sh /usr/local/lib/clor/
+COPY images/desktop/apps/ /usr/local/lib/clor/apps/
+RUN cd /usr/local/lib/clor/apps \
+  && sha256sum /var/lib/dpkg/status > packages.sha256 \
+  && for recipe in ./*.sh; do \
+    ln --symbolic desktop-app "/usr/local/bin/$(basename "${recipe}" .sh)" || exit 1; \
+  done
+
 # Reuse both Playwright browsers from Base. Chromium needs Base's wrapper.
-COPY --chmod=0644 images/desktop/applications/ /usr/share/applications/
+COPY images/desktop/applications/ /usr/share/applications/
 RUN ln --symbolic /home/user/.cache/ms-playwright/firefox-*/firefox/firefox /usr/local/bin/firefox \
   && test -x /usr/local/bin/firefox \
   && test -x /usr/local/bin/chromium \
@@ -94,6 +106,14 @@ WORKDIR /root
 FROM desktop AS test
 
 COPY --chmod=0755 images/desktop/tests /usr/local/lib/clor/desktop-tests
+COPY --chown=user:user --chmod=0644 images/desktop/tests/sample.sh /usr/local/lib/clor/apps/
+RUN ln --symbolic desktop-app /usr/local/bin/sample \
+  && set -- /usr/local/bin/desktop-app /usr/local/lib/clor/desktop_app.sh \
+    /usr/local/lib/clor/apps/*.sh /usr/local/lib/clor/desktop-tests/apps \
+  && for script in "$@"; do bash -n "${script}" || exit 1; done \
+  && shellcheck "$@" \
+  && shfmt -d -i 2 -bn -ci -sr "$@" \
+  && gosu user /usr/local/lib/clor/desktop-tests/apps
 RUN test "${DISPLAY}" = :1 \
   && grep --fixed-strings --line-regexp \
     'Exec=/usr/local/bin/chromium --no-first-run --no-default-browser-check --disable-infobars %U' /usr/share/applications/chromium.desktop \

@@ -1,0 +1,91 @@
+#!/bin/bash
+# Run a Desktop app from its CLI symlink or via desktop-app NAME [ARG ...] in the GUI.
+set -o errexit -o nounset -o pipefail
+
+readonly RECIPES="/usr/local/lib/clor/apps"
+readonly STORE="${XDG_DATA_HOME:-${HOME}/.local/share}/clor/apps"
+
+# install_app stages the selected recipe under STORE, then publishes it in one rename.
+# A competing launch waits for the same lock and reuses the completed installation.
+install_app() (
+  umask 077
+  mkdir --parents "${STORE}/${APP}"
+  exec 9> "${STORE}/.${APP}.lock"
+  flock 9
+  if [[ -d "${ROOT}" ]]; then
+    exit 0
+  fi
+
+  local stage
+  stage="$(mktemp --directory "${STORE}/.${APP}.XXXXXXXX")"
+  trap 'rm --recursive --force -- "${stage}"' EXIT
+  cd "${stage}"
+  mkdir payload
+  printf 'Setting up %s for this space…\n' "${APP}" >&2
+  app::install
+  mv --no-target-directory payload "${ROOT}"
+)
+
+# setup shows progress for menu launches and retains diagnostics for failed retries.
+setup() {
+  if [[ "${GUI}" == false ]]; then
+    install_app >&2
+    return
+  fi
+
+  local progress log
+  log="$(mktemp)"
+  yad --progress --pulsate --no-buttons --center --title="Installing ${APP}" \
+    --text="Downloading and setting up ${APP}…\nIt will open automatically." < /dev/null &
+  progress="$!"
+  local status=0
+  install_app > "${log}" 2>&1 &
+  wait "$!" || status="$?"
+  # The user may already have closed the progress window.
+  kill "${progress}" 2> /dev/null || true
+  if ((status != 0)); then
+    cat "${log}" >&2
+    yad --text-info --title="Could not install ${APP}. Launch again to retry." \
+      --width=660 --height=300 --filename="${log}" &
+    if [[ "${APP}" == ghostty ]]; then
+      exec lxterminal "$@"
+    fi
+    exit 1
+  fi
+  rm --force "${log}"
+}
+
+main() {
+  local name="${0##*/}" gui=false
+  if [[ "${name}" == desktop-app ]]; then
+    name="${1:-}"
+    gui=true
+    if (($#)); then
+      shift
+    fi
+  fi
+  if [[ ! "${name}" =~ ^[a-z0-9-]+$ || ! -f "${RECIPES}/${name}.sh" ]]; then
+    echo 'Usage: desktop-app APP [ARG ...]' >&2
+    exit 2
+  fi
+
+  # Keep installs from different recipes or system libraries separate, even on a reused home.
+  local stamp
+  stamp="$(sha256sum "${RECIPES}/${name}.sh" /usr/local/lib/clor/desktop_app.sh \
+    "${RECIPES}/packages.sha256" \
+    | sha256sum)"
+  readonly GUI="${gui}" APP="${name}" ROOT="${STORE}/${name}/${stamp%% *}"
+  MULTIARCH="$(gcc -print-multiarch)"
+  # shellcheck disable=SC2034 # Used by the sourced recipes.
+  readonly MULTIARCH
+  # shellcheck source=/dev/null
+  source /usr/local/lib/clor/desktop_app.sh
+  # shellcheck source=/dev/null
+  source "${RECIPES}/${APP}.sh"
+  if [[ ! -d "${ROOT}" ]]; then
+    setup "$@"
+  fi
+  app::run "$@"
+}
+
+main "$@"

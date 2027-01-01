@@ -1,0 +1,8 @@
+[Desktop Entry]
+Type=Application
+Name=Flameshot
+Comment=Install on first use in this space
+Categories=Graphics;Utility;
+Icon=/usr/share/clor/desktop/flameshot.svg
+Terminal=false
+Exec=/usr/local/bin/desktop-app flameshot gui

@@ -1,0 +1,49 @@
+#!/bin/bash
+# Check the final launch paths and installation behavior without downloading any apps.
+set -o errexit -o nounset -o pipefail
+
+readonly RECIPES="/usr/local/lib/clor/apps"
+TEMP="$(mktemp --directory)"
+trap 'rm --recursive --force -- "${TEMP}"' EXIT
+export XDG_DATA_HOME="${TEMP}/data with spaces"
+
+# Verify every installed recipe has a matching Apps entry and CLI command.
+for RECIPE in "${RECIPES}"/*.sh; do
+  NAME="${RECIPE##*/}"
+  NAME="${NAME%.sh}"
+  if [[ "$(command -v "${NAME}")" != "/usr/local/bin/${NAME}" ]]; then
+    exit 1
+  fi
+  if [[ "${NAME}" != sample ]]; then
+    ENTRY="/usr/share/applications/${NAME}.desktop"
+    grep --extended-regexp "^Exec=/usr/local/bin/desktop-app ${NAME}( |$)" "${ENTRY}"
+    ICON="$(grep '^Icon=' "${ENTRY}")"
+    if [[ ! -s "${ICON#Icon=}" ]]; then
+      exit 1
+    fi
+  fi
+done
+
+if desktop-app ../sample; then
+  exit 1
+fi
+if FAIL_SETUP=1 sample; then
+  exit 1
+fi
+
+# Both callers must see a complete install after the failed first attempt.
+sample 'two words' --flag > "${TEMP}/first" &
+FIRST="$!"
+sample 'two words' --flag > "${TEMP}/second"
+wait "${FIRST}"
+printf 'ready\ntwo words\n--flag\n' > "${TEMP}/expected"
+cmp "${TEMP}/expected" "${TEMP}/first"
+cmp "${TEMP}/expected" "${TEMP}/second"
+
+# A changed recipe needs a fresh installation, even with an existing home.
+echo '# new release' >> "${RECIPES}/sample.sh"
+sample 'two words' --flag > "${TEMP}/third"
+cmp "${TEMP}/expected" "${TEMP}/third"
+if [[ "$(wc --lines < "${XDG_DATA_HOME}/attempts")" != 3 ]]; then
+  exit 1
+fi

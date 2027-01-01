@@ -2,7 +2,7 @@ configuration {
     show-icons: true;
     display-drun: "Apps";
     drun-display-format: "{name}";
-    terminal: "lxterminal";
+    terminal: "desktop-app ghostty";
 }
 * {
     background-color: transparent;

@@ -44,7 +44,7 @@ end
 local apps = {
     {"Chromium", "chromium.svg", "chromium --no-first-run --no-default-browser-check --disable-infobars"},
     {"Firefox", "firefox.svg", "firefox"},
-    {"Terminal", "utilities-terminal.svg", "lxterminal"},
+    {"Ghostty", "utilities-terminal.svg", "desktop-app ghostty"},
     {"Files", "system-file-manager.svg", "pcmanfm"},
 }
 
@@ -189,7 +189,7 @@ root.keys(join(
         if client.focus then client.focus:raise() end
     end),
     awful.key({"Mod1"}, "F2", search),
-    awful.key({"Control", "Mod1"}, "t", function() awful.spawn("lxterminal") end)
+    awful.key({"Control", "Mod1"}, "t", function() awful.spawn("desktop-app ghostty") end)
 ))
 awful.rules.rules = {
     {rule = {}, properties = {
