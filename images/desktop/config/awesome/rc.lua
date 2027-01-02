@@ -37,7 +37,7 @@ end
 
 local function icon(name, size)
     local image = wibox.widget.imagebox(assets .. name)
-    image.forced_width, image.forced_height = px(size), px(size)
+    image.forced_width, image.forced_height = size, size
     return wibox.container.place(image)
 end
 
@@ -46,13 +46,27 @@ local apps = {
     {"Firefox", "firefox.svg", "firefox"},
     {"Ghostty", "utilities-terminal.svg", "desktop-app ghostty"},
     {"Files", "system-file-manager.svg", "pcmanfm"},
+    {"Blender", "blender.svg", "desktop-app blender"},
+    {"Kdenlive", "kdenlive.svg", "desktop-app kdenlive"},
+    {"Godot 4", "godot.svg", "desktop-app godot --project-manager"},
+    {"Inkscape", "inkscape.svg", "desktop-app inkscape"},
+    {"Krita", "krita.svg", "desktop-app krita"},
+    {"GIMP", "gimp.svg", "desktop-app gimp"},
+    {"Flameshot", "flameshot.svg", "desktop-app flameshot gui"},
 }
 
-local function dock()
+local function dock(cell)
     local row = wibox.layout.fixed.horizontal()
-    for _, app in ipairs(apps) do
-        local tile = wibox.container.background(icon(app[2], 48), "#00000000", rounded)
-        tile.forced_width, tile.forced_height = px(62), px(62)
+    local size = math.floor(cell * 48 / 62 + 0.5)
+    for index, app in ipairs(apps) do
+        if index == 5 then
+            row:add(wibox.widget {
+                orientation = "vertical", forced_width = px(12), thickness = px(1),
+                span_ratio = 0.6, color = "#41474d", widget = wibox.widget.separator,
+            })
+        end
+        local tile = wibox.container.background(icon(app[2], size), "#00000000", rounded)
+        tile.forced_width, tile.forced_height = cell, cell
         tile:connect_signal("mouse::enter", function() tile.bg = "#30343b" end)
         tile:connect_signal("mouse::leave", function() tile.bg = "#00000000" end)
         awful.tooltip({objects = {tile}, text = app[1], delay_show = 0.35})
@@ -68,7 +82,7 @@ end
 local function panel_widgets(s)
     local left = wibox.layout.fixed.horizontal()
     left.spacing = px(10)
-    left:add(clickable(wibox.container.margin(icon("logo.png", 23), px(12), 0, 0, 0), search))
+    left:add(clickable(wibox.container.margin(icon("logo.png", px(23)), px(12), 0, 0, 0), search))
     local brand = wibox.widget.textbox("Clor")
     brand.font = "Inter Bold " .. px(15) .. "px"
     left:add(clickable(brand, search))
@@ -129,13 +143,115 @@ local function titlebar(c)
     awful.titlebar(c, {size = px(32)}):setup {logo, title, controls, layout = wibox.layout.align.horizontal}
 end
 
+-- A small non-focusable status card lets the user keep working during first launch.
+local notice = wibox {type = "notification", ontop = true, bg = panel, input_passthrough = true}
+local phases = {
+    download = "Downloading files…",
+    graphics = "Preparing graphics…",
+    unpack = "Unpacking files…",
+    failed = "Launch again to retry.",
+}
+local pending = {}
+local track = wibox.widget.base.make_widget()
+function track:fit(_, width) return width, px(4) end
+local frame = 0
+local pulse = gears.timer {timeout = 0.08}
+pulse:connect_signal("timeout", function()
+    frame = (frame + 1) % 28
+    track:emit_signal("widget::redraw_needed")
+end)
+function track:draw(_, cr, width, height)
+    cr:set_source(gears.color("#34383e"))
+    gears.shape.rounded_bar(cr, width, height)
+    cr:fill()
+    local position = (1 + math.sin(math.pi * frame / 14)) / 2
+    cr:translate((width * 0.7) * position, 0)
+    cr:set_source(gears.color(accent))
+    gears.shape.rounded_bar(cr, width * 0.3, height)
+    cr:fill()
+end
+
+local function show_install()
+    local item = pending[#pending]
+    if pulse.started then pulse:stop() end
+    if not item then notice.visible = false return end
+
+    local failed = item.phase == "failed"
+    local dockbox = awful.screen.focused().dock:geometry()
+    local width, height = math.min(px(328), dockbox.width), px(92)
+    notice:geometry {
+        x = dockbox.x + math.floor((dockbox.width - width) / 2),
+        y = dockbox.y - height - px(12), width = width, height = height,
+    }
+    notice.shape = rounded
+    local title = wibox.widget.textbox((failed and "Couldn’t install " or "Installing ") .. item.app[1])
+    title.font = "Inter Bold " .. px(16) .. "px"
+    local detail = wibox.widget.textbox(phases[item.phase])
+    detail.font = "Inter " .. px(13) .. "px"
+    local text = wibox.widget {
+        title, wibox.widget {detail, fg = "#bbc1ca", widget = wibox.container.background},
+        spacing = px(3), layout = wibox.layout.fixed.vertical,
+    }
+    if not failed then
+        text:add(wibox.container.margin(track, 0, 0, px(6), 0))
+        pulse:start()
+    end
+    local row = wibox.widget {
+        icon(item.app[2], px(46)), wibox.container.place(text, "left", "center"),
+        spacing = px(15), layout = wibox.layout.fixed.horizontal,
+    }
+    notice.widget = wibox.container.margin(row, px(20), px(20), 0, 0)
+    notice.visible = true
+end
+
+local function remove_install(app)
+    for i, item in ipairs(pending) do
+        if item.app == app then return table.remove(pending, i) end
+    end
+end
+
+-- Keep independent installs separate. When one finishes, reveal the previous one.
+for _, app in ipairs(apps) do
+    local name = app[3]:match("^desktop%-app ([%w-]+)")
+    if name then
+        local property = "CLOR_INSTALL_" .. name
+        awesome.register_xproperty(property, "string")
+        awesome.connect_signal("xproperty::" .. property, function()
+            local phase = awesome.get_xproperty(property)
+            local previous = remove_install(app)
+            if previous and previous.timer then previous.timer:stop() end
+            if phases[phase] then
+                local item = {app = app, phase = phase}
+                table.insert(pending, item)
+                if phase == "failed" then
+                    item.timer = gears.timer.start_new(7, function()
+                        remove_install(app)
+                        show_install()
+                        return false
+                    end)
+                end
+            end
+            show_install()
+        end)
+    end
+end
+
 local function position_dock(s)
     local g = s.geometry
+    -- Keep the full row clickable in narrow tabs, including at fractional display scales.
+    local padding = 2 * px(10) + px(12)
+    local cell = math.max(1, math.min(px(62), math.floor((g.width - px(24) - padding) / #apps)))
+    local width, height = cell * #apps + padding, cell + px(16)
+    if s.dock_cell ~= cell or s.dock_density ~= density then
+        s.dock.widget = dock(cell)
+        s.dock_cell, s.dock_density = cell, density
+    end
     s.dock:geometry {
-        x = g.x + math.floor((g.width - px(268)) / 2), y = g.y + g.height - px(102),
-        width = px(268), height = px(78),
+        x = g.x + math.floor((g.width - width) / 2), y = g.y + g.height - height - px(24),
+        width = width, height = height,
     }
     s.dock.shape = rounded
+    if notice.visible then show_install() end
 end
 
 -- Preserve the top edge and window controls when a tab gets smaller.
@@ -164,7 +280,6 @@ local function scale()
         if s.bar then s.bar:remove() end
         s.bar = awful.wibar {position = "top", height = px(40), screen = s, bg = panel}
         panel_widgets(s)
-        s.dock.widget = dock()
         position_dock(s)
     end
     for _, c in ipairs(client.get()) do

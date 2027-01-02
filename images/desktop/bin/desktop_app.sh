@@ -2,6 +2,14 @@
 # Shared helpers for Desktop recipes. The installer runs in a private staging directory.
 set -o errexit -o nounset -o pipefail
 
+# desktop::status tells Awesome which phase to show. A closed viewer must not abort setup.
+desktop::status() {
+  if [[ "${GUI}" == true ]]; then
+    local property="CLOR_INSTALL_${APP}"
+    xprop -root -f "${property}" 8u -set "${property}" "$1" || true
+  fi
+}
+
 # desktop::debs downloads signed Debian packages and extracts them without root or dpkg hooks.
 # The first argument selects the suite. Bookworm apps need their missing dependencies too.
 desktop::debs() {
@@ -34,6 +42,7 @@ desktop::debs() {
   fi
 
   # Keep dependencies private to the app. No maintainer scripts run in this space.
+  desktop::status unpack
   for package in ./cache/archives/*.deb; do
     dpkg-deb --extract "${package}" payload
   done
@@ -55,4 +64,5 @@ desktop::asset() {
   local url="$1" archive="$2" checksum="$3"
   curl --fail --location --show-error --retry 2 --connect-timeout 15 --output "${archive}" "${url}"
   printf '%s  %s\n' "${checksum}" "${archive}" | sha256sum --check
+  desktop::status unpack
 }

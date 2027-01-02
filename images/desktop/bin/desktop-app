@@ -26,32 +26,28 @@ install_app() (
   mv --no-target-directory payload "${ROOT}"
 )
 
-# setup shows progress for menu launches and retains diagnostics for failed retries.
+# setup reports first-launch status to the dock without changing the CLI output.
 setup() {
   if [[ "${GUI}" == false ]]; then
     install_app >&2
     return
   fi
 
-  local progress log
+  local log status=0
   log="$(mktemp)"
-  yad --progress --pulsate --no-buttons --center --title="Installing ${APP}" \
-    --text="Downloading and setting up ${APP}…\nIt will open automatically." < /dev/null &
-  progress="$!"
-  local status=0
+  desktop::status download
   install_app > "${log}" 2>&1 &
   wait "$!" || status="$?"
-  # The user may already have closed the progress window.
-  kill "${progress}" 2> /dev/null || true
   if ((status != 0)); then
+    desktop::status failed
     cat "${log}" >&2
-    yad --text-info --title="Could not install ${APP}. Launch again to retry." \
-      --width=660 --height=300 --filename="${log}" &
+    rm --force "${log}"
     if [[ "${APP}" == ghostty ]]; then
       exec lxterminal "$@"
     fi
     exit 1
   fi
+  desktop::status "done"
   rm --force "${log}"
 }
 

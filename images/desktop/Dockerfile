@@ -31,9 +31,7 @@ RUN apt-get update && apt-get install --yes --no-install-recommends \
   xauth \
   xdg-utils \
   xsettingsd \
-  yad \
   && rm /usr/share/applications/pcmanfm-desktop-pref.desktop \
-    /usr/share/applications/yad-icon-browser.desktop \
   && rm --recursive --force /var/lib/apt/lists/*
 
 COPY --chmod=0755 images/desktop/bin/desktop-app /usr/local/bin/

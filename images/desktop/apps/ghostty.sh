@@ -25,6 +25,7 @@ app::install() {
   chmod 0700 ghostty
   ./ghostty --appimage-extract
   mv AppDir payload/
+  desktop::status graphics
   desktop::debs trixie libegl-mesa0 libglx-mesa0 libgl1-mesa-dri mesa-libgallium libllvm19 libgbm1
   if [[ ! -x payload/AppDir/shared/bin/ghostty ]]; then
     echo "Missing Ghostty executable" >&2

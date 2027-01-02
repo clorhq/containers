@@ -58,10 +58,27 @@ async function verify(browser) {
         const ratio = Math.round(100 * width / page.viewportSize().width) / 100;
         const px = n => Math.round(n * ratio);
         await expect.poll(windows).toContain(`${width}x${px(40)}+0+0`);
-        await expect.poll(windows).toContain(
-            `${px(268)}x${px(78)}+${Math.floor((width - px(268)) / 2)}+${height - px(102)}`);
+        const padding = 2 * px(10) + px(12);
+        const cell = Math.min(px(62), Math.floor((width - px(24) - padding) / 11));
+        const dockWidth = 11 * cell + padding;
+        const dockHeight = cell + px(16);
+        const left = Math.floor((width - dockWidth) / 2);
+        const top = height - dockHeight - px(24);
+        await expect.poll(windows).toContain(`${dockWidth}x${dockHeight}+${left}+${top}`);
     }
     await checkDisplay(1920, 1280, 2, 96);
+    // Exercise the non-focusable first-launch notification at 2x without downloading an app.
+    const phase = value => execFileSync("xprop", ["-root", "-f", "CLOR_INSTALL_kdenlive",
+        "8u", "-set", "CLOR_INSTALL_kdenlive", value]);
+    const notification = () => {
+        const id = windows().match(/(0x[\da-f]+) "Awesome drawin".*656x184\+632\+868/);
+        return id && execFileSync("xwininfo", ["-id", id[1]], { encoding: "utf8" })
+            .includes("Map State: IsViewable");
+    };
+    phase("download");
+    await expect.poll(notification).toBeTruthy();
+    phase("done");
+    await expect.poll(notification).toBeFalsy();
     await page.locator("#noVNC_container canvas").click({ position: { x: 850, y: 550 } });
     await expect.poll(() => clicks.at(-1)).toEqual([1700, 1100]);
 
@@ -96,6 +113,10 @@ async function verify(browser) {
     await checkDisplay(1350, 900, 1, 144);
     await control("hidpi").evaluate(input => input.click());
     await checkDisplay(900, 600, 1, 96);
+    await page.setViewportSize({ width: 480, height: 560 });
+    await checkDisplay(480, 560, 1, 96);
+    await page.setViewportSize({ width: 900, height: 600 });
+    await checkDisplay(900, 600, 1, 96);
 
     // Exercise the same signal as a large, poorly compressed Tight rectangle.
     await page.evaluate(async () => {
@@ -118,7 +139,7 @@ async function verify(browser) {
     // Click through the viewer, including minimize and restore on the panel.
     const canvas = page.locator("#noVNC_container canvas");
     const click = (x, y) => canvas.click({ position: { x, y } });
-    await click(451, 497);
+    await click(228, 497); // Ghostty is the third of eleven dock icons.
     await expect.poll(windows, { timeout: 180000 }).toContain('"ghostty" "com.mitchellh.ghostty"');
     const active = () => execFileSync("xprop", ["-root", "_NET_ACTIVE_WINDOW"], { encoding: "utf8" });
     await expect.poll(active).toMatch(/0x[1-9a-f]/);

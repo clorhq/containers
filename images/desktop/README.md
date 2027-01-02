@@ -1,8 +1,9 @@
 # Desktop apps
 
-Open **Apps** or press **Alt+F2** and search for an app. The first launch
-downloads it for the current space and opens it. The same commands work in a
-shell, including arguments and paths with spaces.
+Click an icon in the bottom dock, open **Apps**, or press **Alt+F2** to search.
+On first launch, a notification above the dock shows setup progress. The app
+opens automatically when ready. The same commands work in a shell, including
+arguments and paths with spaces.
 
 ```bash
 blender 'scene 01.blend'
@@ -15,7 +16,7 @@ flameshot gui
 ghostty
 ```
 
-The dock and **Ctrl+Alt+T** open Ghostty. If setup fails, the desktop shows
+The third dock icon and **Ctrl+Alt+T** open Ghostty. If setup fails, the desktop shows
 the error and opens LXTerminal. Launch Ghostty again to retry.
 
 The first launch needs internet access. The launcher runs as the current
